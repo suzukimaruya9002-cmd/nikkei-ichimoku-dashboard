@@ -181,6 +181,69 @@ st.subheader("現在の判定")
 st.write(f"**{state}**｜株価：{'雲の上' if above else '雲の下' if below else '雲の中'}｜転換線：{'基準線より上' if tk else '基準線以下'}｜遅行：{'強気' if lag_bull else '弱気'}")
 st.caption("遅行スパンは26本前の終値との比較による簡易判定で、ローソク足の高安との関係は含みません。")
 
+with st.expander("長期時間論・統計検証",expanded=True):
+    st.caption("独自の検証モデル：左右5本の局所極値を右5本経過後に確定。日足は実取引日、週足は週で計測。細田氏本人の手法と同一とは限りません。")
+    basic=[9,17,26,33,42,65,76,97,129,172,226]
+    q=d.copy()
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo as _zi
+    if timeframe=="日足" and q.index[-1].date()==_dt.now(_zi("Asia/Tokyo")).date() and _dt.now(_zi("Asia/Tokyo")).hour<16:
+        q=q.iloc[:-1]
+    if timeframe=="週足":
+        q=q[q.index < pd.Timestamp(_dt.now(_zi("Asia/Tokyo")).date())]
+    peaks=[]
+    for i in range(5,len(q)-5):
+        h=q.High.iloc[i-5:i+6]
+        l=q.Low.iloc[i-5:i+6]
+        if q.High.iloc[i]==h.max() and (h==h.max()).sum()==1:
+            peaks.append((i,"高値",float(q.High.iloc[i])))
+        if q.Low.iloc[i]==l.min() and (l==l.min()).sum()==1:
+            peaks.append((i,"安値",float(q.Low.iloc[i])))
+    rows=[]
+    for j,(i,k,p) in enumerate(peaks):
+        same=next((x for x in reversed(peaks[:j]) if x[1]==k and x[0]<i),None)
+        prior=next((x for x in reversed(peaks[:j]) if x[0]<i),None)
+        rows.append({"起点":q.index[i].strftime("%Y/%m/%d"),"種類":k,"価格":round(p,2),"確定日":q.index[i+5].strftime("%Y/%m/%d"),"最新まで":len(q)-i,"同種間隔":i-same[0]+1 if same else None,"前転換点から":i-prior[0]+1 if prior else None})
+    st.dataframe(pd.DataFrame(rows).tail(30).iloc[::-1],hide_index=True,use_container_width=True)
+    chart=go.Figure(go.Candlestick(x=q.index,open=q.Open,high=q.High,low=q.Low,close=q.Close,name="実測"))
+    for k,col in [("高値","#f5c400"),("安値","#27d6e4")]:
+        pp=[x for x in peaks if x[1]==k][-12:]
+        chart.add_trace(go.Scatter(x=[q.index[x[0]] for x in pp],y=[x[2] for x in pp],mode="markers+text",text=[str(len(q)-x[0])+"本" for x in pp],textposition="top center",marker=dict(color=col,size=7),name=k))
+    chart.update_layout(template="plotly_dark",height=430,xaxis_rangeslider_visible=False,margin=dict(l=0,r=0,t=10,b=10))
+    st.plotly_chart(chart,use_container_width=True)
+    # Forecasts are generated only when the anchor and comparison interval are known.
+    forecasts={}
+    for j,(i,k,p) in enumerate(peaks):
+        prior=[x for x in peaks[:j] if x[0]<i]
+        same=next((x for x in reversed(prior) if x[1]==k),None)
+        prev=prior[-1] if prior else None
+        nums=[("基本",n) for n in basic]
+        nums += [("対等",i-x[0]+1) for x in (same,prev) if x is not None]
+        for typ,n in set(nums):
+            t=i+n-1
+            if t>i+5:
+                forecasts.setdefault(t,set()).add((i,typ,n))
+    upcoming=[]
+    for t,fs in sorted(forecasts.items()):
+        if len(q)-1<=t<=len(q)+65:
+            upcoming.append({"最新足から":t-len(q)+1,"重複起点数":len(set(x[0] for x in fs)),"根拠":" / ".join(f"{q.index[i]:%m/%d} {typ}{n}" for i,typ,n in sorted(fs))})
+    st.write("変化候補（将来の取引日付は未確定のため本数表示）")
+    st.dataframe(pd.DataFrame(upcoming),hide_index=True,use_container_width=True)
+    actual=set(i for i,k,p in peaks)
+    # Holdout is fixed at the last 30% of available history; no tuning on it.
+    cut=int(len(q)*0.7)
+    stats=[]
+    for tol in (0,1,3):
+        eligible=set(range(max(cut,tol),max(cut,len(q)-5-tol)))
+        truth={t for t in eligible if any(t+a in actual for a in range(-tol,tol+1))}
+        for label in ("基本","対等","複数起点"):
+            pred={t for t,fs in forecasts.items() if t in eligible and (len(set(x[0] for x in fs))>=2 if label=="複数起点" else any(x[1]==label for x in fs))}
+            hits=len(pred & truth)
+            stats.append({"方式":label,"許容±本":tol,"予測日数":len(pred),"一致日数":hits,"一致率%":round(100*hits/len(pred),1) if pred else None,"無条件頻度%":round(100*len(truth)/len(eligible),1) if eligible else None,"評価日数":len(eligible)})
+    st.write("時系列ホールドアウト検証（後半30%・予測日単位）")
+    st.dataframe(pd.DataFrame(stats),hide_index=True,use_container_width=True)
+    st.caption("転換の方向や売買収益は評価していません。重複予測日は1件。許容幅が広いほど偶然一致も増えます。検証結果は銘柄・足種・取得履歴に依存します。")
+
 with st.expander("時間論・転換点",expanded=False):
     turns=[]
     for i in range(5,len(d)-5):
