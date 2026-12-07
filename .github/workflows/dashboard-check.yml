@@ -17,6 +17,7 @@ jobs:
           python-version: '3.11'
       - run: python -m compileall -q app.py
       - name: Check public gold data endpoints
+        if: github.event_name != 'push'
         run: |
           python - <<'PY'
           import urllib.request, json, datetime, lzma
@@ -28,7 +29,7 @@ jobs:
           while day.weekday()>=5:
               day-=datetime.timedelta(days=1)
           url=f'https://datafeed.dukascopy.com/datafeed/XAUUSD/{day.year}/{day.month-1:02d}/{day.day:02d}/BID_candles_min_1.bi5'
-          import time
+          import time, urllib.error
           for attempt in range(3):
               try:
                   with urllib.request.urlopen(url, timeout=30) as r:
@@ -36,8 +37,10 @@ jobs:
                   break
               except (OSError, urllib.error.URLError) as e:
                   print(f'Dukascopy attempt {attempt+1}: {e}', flush=True)
+                  if isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                      raise SystemExit('Dukascopy rate limited (429); stop requests until next scheduled check')
                   if attempt==2: raise
-                  time.sleep(5)
+                  time.sleep(30)
           assert len(data)>0 and len(data)%24==0
           print('Dukascopy minute archive schema OK')
           PY
@@ -82,7 +85,8 @@ jobs:
           import csv, io, os, urllib.request, urllib.parse, datetime
           key=os.getenv("STOOQ_API_KEY")
           if not key:
-              raise SystemExit("Stooq API key required; no authentication bypass attempted")
+              print("::notice::Stooq NOT CONFIGURED; optional feed not tested or validated")
+              raise SystemExit(0)
           failed=False
           for symbol in ["4062.jp","5803.jp","^nkx"]:
               try:
