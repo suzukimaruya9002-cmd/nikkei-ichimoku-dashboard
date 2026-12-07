@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜3対象 v3.1")
+st.subheader("今日の売買戦略｜3対象 v3.2")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -724,8 +724,10 @@ fig.update_layout(
     yaxis=dict(title=None,side="right",tickformat=",.0f",nticks=6,showgrid=True,
                gridcolor="rgba(145,145,160,.30)",zeroline=False),
     dragmode="pan")
-st.plotly_chart(fig,use_container_width=True,config={"displaylogo":False,"scrollZoom":False,
-    "modeBarButtonsToRemove":["lasso2d","select2d","autoScale2d"]})
+fig.update_layout(dragmode=False,hovermode=False)
+fig.update_xaxes(fixedrange=True,autorange=True)
+fig.update_yaxes(fixedrange=True,autorange=True)
+st.plotly_chart(fig,use_container_width=True,key="main_fixed_v32_"+ticker+"_"+timeframe+"_"+period,config={"staticPlot":True,"displayModeBar":False,"scrollZoom":False,"doubleClick":False})
 st.caption("ローソク足を最前面に表示。雲・転換線・遅行スパンは「表示する線・追加設定」で切り替えられます。黄色の破線＝最新終値。")
 
 st.subheader("重要価格")
@@ -784,8 +786,11 @@ with st.expander("長期時間論・統計検証",expanded=True):
             chart.add_annotation(x=q.index[i],y=p,text=str(len(q)-i)+"本",showarrow=False,yshift=14 if k=="高値" else -14,font=dict(size=10))
     chart.update_layout(template="plotly_dark",height=360,showlegend=False,xaxis_rangeslider_visible=False,margin=dict(l=4,r=8,t=12,b=25),xaxis=dict(type="category",nticks=5,tickformat="%m/%d"),yaxis=dict(side="right",tickformat=",.0f",nticks=5),dragmode="pan")
     chart.update_xaxes(type="date",rangebreaks=[dict(bounds=["sat","mon"])],tickformat="%m/%d",nticks=5)
-    st.plotly_chart(chart,use_container_width=True,config={"displayModeBar":False,"scrollZoom":False})
-    st.caption("黄色＝高値、青色＝安値。点をタップすると経過本数を確認できます。表示本数は分析計算に影響しません。")
+    chart.update_layout(dragmode=False,hovermode=False)
+    chart.update_xaxes(fixedrange=True)
+    chart.update_yaxes(fixedrange=True)
+    st.plotly_chart(chart,use_container_width=True,config={"staticPlot":True,"displayModeBar":False,"scrollZoom":False,"doubleClick":False})
+    st.caption("黄色＝高値、青色＝安値。経過本数は下の一覧または表示設定で確認できます。表示本数は分析計算に影響しません。")
     for item in rows[-3:][::-1]:
         st.write(f"**{item['起点']} {item['種類']}**　{item['価格']:,.0f}円 ｜ {item['最新まで']}本")
     if st.checkbox("転換点の詳細表を表示",key="time_mobile_table"):
@@ -1021,10 +1026,12 @@ def render_intraday_live():
             xaxis_rangeslider_visible=False,hovermode="x unified",
             legend=dict(orientation="h",y=-.16,x=0,font=dict(size=10)),
             dragmode="pan")
+        intraday_fig.update_layout(dragmode=False,hovermode=False)
+        intraday_fig.update_xaxes(fixedrange=True)
+        intraday_fig.update_yaxes(fixedrange=True)
         st.plotly_chart(intraday_fig,use_container_width=True,
-            key=f"intraday_chart_{ticker}_{interval_code}",
-            config={"displaylogo":False,"scrollZoom":False,
-                "modeBarButtonsToRemove":["lasso2d","select2d"]})
+            key=f"intraday_fixed_v32_{ticker}_{interval_code}",
+            config={"staticPlot":True,"displayModeBar":False,"scrollZoom":False,"doubleClick":False})
         st.caption("雲は実測済みの足に対応する先行スパン1・2を表示。将来26本先の予測雲は表示していません。")
         st.caption("価格到達時刻は足の開始時刻です。足の中で実際に約定した秒・分までは特定できません。5分足なら最大5分、15分足なら最大15分の幅があります。")
         st.caption("指定価格を含む足はOHLCの範囲判定です。ギャップや気配・データ欠損などで実際の取引成立を保証しません。")
