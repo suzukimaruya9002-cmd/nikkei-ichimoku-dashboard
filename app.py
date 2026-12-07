@@ -275,7 +275,7 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             st.caption("信用需給・決算・海外市場・費用は未反映。勝率未検証。自動発注なし。")
         except Exception as e:
             st.warning(f"判定保留：{e}")
-if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=True, key="main_analysis_mode") == "総合分析":
+if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=True, key="main_analysis_mode") == "総合分析":
     import streamlit as st
     import pandas as pd
     import numpy as np
