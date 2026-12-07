@@ -32,7 +32,69 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
-st.subheader("今日の売買戦略｜3対象 v3.0")
+st.subheader("提案実績｜デイトレ vs スイング")
+with st.expander("集計条件",expanded=False):
+    st.caption("朝の事前提案に対する仮想取引のみ。過去検証とは別。決済済みのみ勝率・損益に集計。指数は実売買と分離。")
+    st.caption("各方式の初期資金50万円。累積利益率＝純損益合計÷50万円。評価基準30決済以上は暫定で、統計的優位性を保証しません。")
+try:
+    from pathlib import Path
+    ledger=pd.read_csv(Path(__file__).resolve().parent/"data"/"proposal_results.csv")
+    method=st.radio("分析方式",["総合分析","一目均衡表単独"],horizontal=True,key="ledger_method")
+    scope=st.selectbox("実績対象",["個別株合計","イビデン","フジクラ","日経平均（仮想指数）"],key="ledger_scope")
+    symbols={"個別株合計":["4062","5803"],"イビデン":["4062"],"フジクラ":["5803"],"日経平均（仮想指数）":["N225"]}
+    ledger=ledger[ledger.method.eq("total" if method=="総合分析" else "ich") & ledger.symbol.astype(str).isin(symbols[scope])].copy()
+    ledger=ledger.drop_duplicates("proposal_id",keep="last")
+    ledger["net_pnl_jpy"]=pd.to_numeric(ledger.net_pnl_jpy,errors="coerce")
+    ledger["entry_notional_jpy"]=pd.to_numeric(ledger.entry_notional_jpy,errors="coerce")
+    ledger["closed_at"]=pd.to_datetime(ledger.closed_at,errors="coerce",utc=True)
+    stats={}; curves={}
+    for mode,label in [("day","デイトレ"),("swing","スイング")]:
+        z=ledger[ledger["mode"].eq(mode)]
+        v=z[z.status.eq("closed") & z.net_pnl_jpy.notna() & z.closed_at.notna() & z.entry_notional_jpy.gt(0)].sort_values("closed_at")
+        p=v.net_pnl_jpy
+        with st.container(border=True):
+            st.markdown("**"+label+"**")
+            st.caption(f"提案 {len(z)}件 ｜ 保有中 {sum(z.status.eq('open'))}件 ｜ 判定不能 {sum(z.status.eq('unknown'))}件")
+            if v.empty:
+                st.info("決済実績なし：勝率・利益率は未集計")
+                continue
+            rate=float((p>0).mean()); gain=float(p.sum()/500000)
+            eq=500000+p.cumsum(); dd=float((eq/eq.cummax().clip(lower=500000)-1).min())
+            pf=float(p[p>0].sum()/(-p[p<0].sum())) if (p<0).any() else None
+            c1,c2=st.columns(2)
+            c1.metric("勝率",f"{rate:.1%}")
+            c2.metric("累積利益率",f"{gain:+.2%}")
+            st.progress(rate)
+            c1.metric("決済件数",len(v))
+            c2.metric("純損益",f"{p.sum():+,.0f}円")
+            c1.metric("平均取引利益率",f"{(p/v.entry_notional_jpy).mean():+.3%}")
+            c2.metric("最大下落率（決済ベース）",f"{dd:.2%}")
+            c1.metric("PF",f"{pf:.2f}" if pf is not None else "—")
+            c2.metric("平均保有日数",f"{pd.to_numeric(v.holding_days,errors='coerce').mean():.1f}")
+            stats[mode]=(len(v),gain,dd)
+            curves[label]=pd.Series((eq.values/500000-1)*100,index=v.closed_at)
+    if curves:
+        fig=go.Figure()
+        for label,series in curves.items():
+            fig.add_trace(go.Scatter(x=series.index,y=series.values,name=label,mode="lines+markers"))
+        fig.add_hline(y=0,line_color="#888")
+        fig.update_layout(template="plotly_dark",height=260,margin=dict(l=5,r=5,t=25,b=25),legend=dict(orientation="h"),xaxis=dict(fixedrange=True),yaxis=dict(fixedrange=True,ticksuffix="%",side="right"))
+        st.plotly_chart(fig,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+    if len(stats)<2 or min(v[0] for v in stats.values())<30:
+        st.info("利用価値：判定保留（両方式の決済実績が不足）")
+    else:
+        d,s=stats["day"],stats["swing"]
+        if d[1]>0 and d[1]>s[1] and d[2]>=s[2]:
+            st.write("利用価値：デイトレが暫定優位（利益率・決済ベース下落率）")
+        elif s[1]>0 and s[1]>d[1] and s[2]>=d[2]:
+            st.write("利用価値：スイングが暫定優位（利益率・決済ベース下落率）")
+        else:
+            st.write("利用価値：優劣保留（収益性またはリスクに課題）")
+    st.caption("決済ベースの集計で、含み損・監視負担・資金拘束は別途評価。記録の更新は定期分析によるGitHub保存と公開アプリへの反映が必要です。")
+except Exception as e:
+    st.warning("提案実績を取得できません："+str(e))
+
+st.subheader("今日の売買戦略｜3対象 v3.1")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
