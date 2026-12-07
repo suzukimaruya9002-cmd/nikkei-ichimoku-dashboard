@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.12")
+st.subheader("今日の売買戦略｜4対象 v3.13")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -209,6 +209,19 @@ def swing_daily(sym):
     x=pd.concat([hist,recent]).sort_index()
     x=x[~x.index.duplicated(keep="last")]
     x=x[x.index.date<=expected.date()]
+    if x.empty or x.index[-1].date()<expected.date():
+        # Do not fill Close from the previous day, adjusted Close, or an incomplete minute bar.
+        try:
+            repaired=normalize_jp_daily(yf.Ticker(sym).history(period="1mo",interval="1d",auto_adjust=False,repair=True,timeout=20))
+            repaired=repaired[repaired.index.date<=expected.date()]
+            if not repaired.empty and repaired.index[-1].date()==expected.date():
+                row=repaired.iloc[-1]
+                if 0<float(row.Low)<=min(float(row.Open),float(row.Close))<=max(float(row.Open),float(row.Close))<=float(row.High):
+                    x=pd.concat([x,repaired.tail(1)]).sort_index()
+                    x=x[~x.index.duplicated(keep="last")]
+                    x.attrs["reference_source"]="Yahoo repair=True（補修日足・独立照合未実施）"
+        except Exception:
+            pass
     if x.empty or x.index[-1].date()<expected.date():
         raise ValueError(f"日足未更新：必要日 {expected:%Y/%m/%d}、短期取得日 {recent.index[-1].date() if not recent.empty else 'なし'}、長期取得日 {hist.index[-1].date() if not hist.empty else 'なし'}。元データ短期 {raw_status(raw_recent)} / 長期 {raw_status(raw_hist)} / JST {now:%H:%M:%S}")
     return x
@@ -358,6 +371,10 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
                 x=x.copy()
                 manual=True
                 st.warning("利用者提供CSVによる参考分析。配信元と確定値は未独立検証。")
+            recovered=x.attrs.get("reference_source")
+            if recovered:
+                manual=True
+                st.warning(recovered+"：参考分析のみ。確定終値は証券会社等で照合してください。")
             gold=swing_sym=="XAUUSD=X"
             unit=" USD/oz" if gold else "円"
             if gold:
