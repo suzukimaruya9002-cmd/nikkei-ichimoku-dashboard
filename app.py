@@ -32,7 +32,7 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
-st.subheader("今日のスイング戦略｜3対象 v2.5")
+st.subheader("今日の売買戦略｜3対象 v2.6")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -51,9 +51,78 @@ from datetime import datetime as swing_datetime
 from zoneinfo import ZoneInfo as swing_zone
 import math as swing_math
 swing_now=swing_datetime.now(swing_zone("Asia/Tokyo"))
+@st.cache_data(ttl=60,show_spinner=False)
+def daytrade_data(sym):
+    x=yf.download(sym,period="5d",interval="5m",auto_adjust=False,progress=False,multi_level_index=False)
+    if isinstance(x.columns,pd.MultiIndex):
+        x.columns=x.columns.get_level_values(0)
+    x=x.sort_index().dropna(subset=["Open","High","Low","Close"])
+    if x.index.tz is None:
+        x.index=x.index.tz_localize("Asia/Tokyo")
+    else:
+        x.index=x.index.tz_convert("Asia/Tokyo")
+    return x[x.index+pd.Timedelta(minutes=5)<=pd.Timestamp.now(tz="Asia/Tokyo")]
+def strategy_chart(x,levels,intraday=False):
+    w=x.tail(48 if intraday else 30)
+    labels=w.index.strftime("%m/%d %H:%M" if intraday else "%m/%d")
+    f=go.Figure(go.Candlestick(x=labels,open=w.Open,high=w.High,low=w.Low,close=w.Close,increasing_line_color="#ef5350",decreasing_line_color="#26a69a",showlegend=False))
+    for name,val,col in levels:
+        f.add_hline(y=float(val),line_color=col,line_dash="dash",line_width=1.5)
+    vals=[float(v) for _,v,_ in levels]+[float(w.Low.min()),float(w.High.max())]
+    pad=max((max(vals)-min(vals))*.07,1)
+    f.update_layout(template="plotly_dark",height=300,margin=dict(l=4,r=8,t=8,b=24),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",nticks=5),yaxis=dict(side="right",tickformat=",.1f",range=[min(vals)-pad,max(vals)+pad]),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020")
+    st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False},key="strategy_"+swing_sym+("_day" if intraday else "_swing"))
+    for name,val,col in levels:
+        delta=(float(val)/float(w.Close.iloc[-1])-1)*100
+        st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">━ {name}</span><b>{val:,.1f}円 ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
+def render_daytrade(sym):
+    try:
+        z=daytrade_data(sym)
+        if z.empty: raise ValueError("5分足なし")
+        session=z.index[-1].date()
+        today=z[z.index.date==session]
+        prior=z[z.index.date<session]
+        if len(prior)<80 or len(today)<1: raise ValueError("履歴不足")
+        prev=prior[prior.index.date==prior.index[-1].date()]
+        p=float(today.Close.iloc[-1])
+        up=float(prev.High.max()); down=float(prev.Low.min())
+        c=z.Close; h=z.High; l=z.Low
+        t=(h.rolling(9).max()+l.rolling(9).min())/2
+        k=(h.rolling(26).max()+l.rolling(26).min())/2
+        a=((t+k)/2).shift(26); b=((h.rolling(52).max()+l.rolling(52).min())/2).shift(26)
+        m=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean()
+        sig=m.ewm(span=9,adjust=False).mean()
+        vol=today.Volume if "Volume" in today else pd.Series(0,index=today.index)
+        vwap=float((((today.High+today.Low+today.Close)/3)*vol).sum()/vol.sum()) if vol.sum()>0 else None
+        ref=vwap if vwap is not None else float(c.rolling(20).mean().iloc[-1])
+        bull=[p>max(a.iloc[-1],b.iloc[-1]),t.iloc[-1]>k.iloc[-1],p>c.iloc[-27],m.iloc[-1]>sig.iloc[-1],p>ref]
+        bear=[p<min(a.iloc[-1],b.iloc[-1]),t.iloc[-1]<k.iloc[-1],p<c.iloc[-27],m.iloc[-1]<sig.iloc[-1],p<ref]
+        nb=sum(map(int,bull)); ns=sum(map(int,bear))
+        st.caption(f"5分足開始 {today.index[-1]:%m/%d %H:%M} JST｜終値 {p:,.1f}円")
+        age=(pd.Timestamp.now(tz="Asia/Tokyo")-(today.index[-1]+pd.Timedelta(minutes=5))).total_seconds()/60
+        now=pd.Timestamp.now(tz="Asia/Tokyo")
+        clock=now.hour*60+now.minute
+        active=now.weekday()<5 and (540<=clock<690 or 750<=clock<930)
+        fresh=active and session==now.date() and 0<=age<=15
+        st.write("**"+("買い監視" if nb==5 else "売り監視" if ns==5 else "見送り")+"（参考方向）**")
+        st.progress(nb/5,text=f"買い条件 {nb}/5")
+        st.progress(ns/5,text=f"売り条件 {ns}/5")
+        if not fresh: st.warning("場外またはデータ遅延：新規判断保留。過去足の参考表示。")
+        levels=[("前営業日高値",up,"#22c55e"),("最新足終値",p,"#f5c400"),("前営業日安値",down,"#ef4444")]
+        if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
+        strategy_chart(z,levels,True)
+        st.caption("前営業日高安の突破を監視。5分足の一目・MACD・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
+    except Exception as e:
+        st.warning(f"デイトレ判定保留：{e}")
+strategy_mode=st.radio("取引スタイル",["スイング","デイトレ"],horizontal=True,key="strategy_style")
+if st.button("デイトレデータ更新",key="day_refresh"):
+    daytrade_data.clear()
 for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
     with st.container(border=True):
         st.markdown(f"**{swing_name}**")
+        if strategy_mode=="デイトレ":
+            render_daytrade(swing_sym)
+            continue
         try:
             x=swing_daily(swing_sym).copy()
             if not x.empty and x.index[-1].date()==swing_now.date() and swing_now.hour<16:
@@ -98,7 +167,8 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
                 st.caption("売り不足："+("、".join(label for label,u,v in checks if not v) or "なし"))
             st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は従来の全5条件一致を維持。")
             up=float(h.tail(5).max()); down=float(l.tail(5).min())
-            st.write(f"上抜け監視 {up:,.1f}円 ／ 下抜け監視 {down:,.1f}円")
+            levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
+            strategy_chart(x,levels)
             if buy or sell:
                 entry=up if buy else down
                 risk=max(atr,1)
