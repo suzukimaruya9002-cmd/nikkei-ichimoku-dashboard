@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.9")
+st.subheader("今日の売買戦略｜4対象 v3.10")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -179,40 +179,31 @@ def gold_history_test(d,hold,cost):
         i=j+1
     return pd.Series(out,dtype=float)
 
+def normalize_jp_daily(frame):
+    frame=frame.copy()
+    if frame.empty: return pd.DataFrame(columns=["Open","High","Low","Close","Volume"],index=pd.DatetimeIndex([]))
+    if isinstance(frame.columns,pd.MultiIndex):
+        frame.columns=frame.columns.get_level_values(0)
+    idx=pd.DatetimeIndex(frame.index)
+    if idx.tz is not None: idx=idx.tz_convert("Asia/Tokyo").tz_localize(None)
+    frame.index=idx.normalize()
+    return frame.sort_index().dropna(subset=["Open","High","Low","Close"]).loc[lambda d:~d.index.duplicated(keep="last")]
+
 @st.cache_data(ttl=60,show_spinner=False)
 def swing_daily(sym):
     if sym=="XAUUSD=X": return gold_candles("1d")
     now=pd.Timestamp.now(tz="Asia/Tokyo")
     expected=now.normalize() if now.hour>=16 else now.normalize()-pd.Timedelta(days=1)
     while expected.weekday()>=5: expected-=pd.Timedelta(days=1)
-    x=yf.download(sym,start=(now-pd.DateOffset(years=1)).strftime("%Y-%m-%d"),end=(now+pd.Timedelta(days=1)).strftime("%Y-%m-%d"),interval="1d",auto_adjust=False,progress=False,multi_level_index=False,timeout=20)
-    if isinstance(x.columns,pd.MultiIndex):
-        x.columns=x.columns.get_level_values(0)
-    x=x.sort_index().dropna(subset=["Open","High","Low","Close"])
+    ticker=yf.Ticker(sym)
+    recent=normalize_jp_daily(ticker.history(period="1mo",interval="1d",auto_adjust=False,timeout=20))
+    hist=normalize_jp_daily(ticker.history(period="1y",interval="1d",auto_adjust=False,timeout=20))
+    x=pd.concat([hist,recent]).sort_index()
+    x=x[~x.index.duplicated(keep="last")]
+    x=x[x.index.date<=expected.date()]
     if x.empty or x.index[-1].date()<expected.date():
-        y=yf.Ticker(sym).history(period="1y",interval="1d",auto_adjust=False,timeout=20)
-        if not y.empty:
-            y=y.sort_index().dropna(subset=["Open","High","Low","Close"])
-            if not y.empty and (x.empty or y.index[-1].date()>x.index[-1].date()):
-                x=y
-    if x.empty or x.index[-1].date()<expected.date():
-        # Match the successful CI request exactly; merge only confirmed daily bars.
-        z=yf.Ticker(sym).history(period="1mo",interval="1d",auto_adjust=False,timeout=20)
-        if not z.empty:
-            z=z.sort_index().dropna(subset=["Open","High","Low","Close"])
-            z.index=pd.DatetimeIndex(z.index).tz_localize(None).normalize()
-            x.index=pd.DatetimeIndex(x.index).tz_localize(None).normalize()
-            z=z[z.index.date<=expected.date()]
-            x=pd.concat([x,z]).sort_index()
-            x=x[~x.index.duplicated(keep="last")]
-    if x.empty or x.index[-1].date()<expected.date():
-        raise ValueError(f"Yahoo日足未更新：必要日 {expected:%Y/%m/%d}、取得日 {x.index[-1].date() if not x.empty else 'なし'}。yfinance {yf.__version__} / pandas {pd.__version__} / JST {now:%H:%M:%S}")
+        raise ValueError(f"日足未更新：必要日 {expected:%Y/%m/%d}、短期取得日 {recent.index[-1].date() if not recent.empty else 'なし'}、長期取得日 {hist.index[-1].date() if not hist.empty else 'なし'}。yfinance {yf.__version__} / pandas {pd.__version__} / JST {now:%H:%M:%S}")
     return x
-if st.button("4対象の戦略データを更新",key="swing_refresh"):
-    swing_daily.clear()
-    gold_spot_quote.clear()
-    gold_candles.clear()
-    gold_archive.clear()
 from datetime import datetime as swing_datetime
 from zoneinfo import ZoneInfo as swing_zone
 import math as swing_math
@@ -307,6 +298,7 @@ if st.button("最新データ再取得（全対象）",key="day_refresh"):
     daytrade_data.clear()
     swing_daily.clear()
     gold_spot_quote.clear()
+    gold_candles.clear()
 for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均"),("XAUUSD=X","ゴールド（XAUUSD）")]:
     with st.container(border=True):
         st.markdown(f"**{swing_name}**")
