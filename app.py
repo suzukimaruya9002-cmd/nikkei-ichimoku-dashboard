@@ -39,7 +39,7 @@ if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=T
     import yfinance as yf
     import plotly.graph_objects as go
     
-    st.title("統合株式分析 v2.2")
+    st.title("統合株式分析 v2.3")
     st.caption("研究用・自動発注なし。Yahoo Financeの遅延・欠損に注意。")
     symbol=st.selectbox("銘柄",["4062.T","5803.T","^N225","任意"])
     if symbol=="任意":
@@ -191,6 +191,89 @@ if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=T
             out.append({"許容本数":tol,"予測件数":len(tested),"適中件数":hits(tested),"適中率":hits(tested)/len(tested) if tested else None,"無条件頻度":hits(eligible)/len(eligible) if eligible else None})
         st.dataframe(pd.DataFrame(out))
         st.caption("後半30%・固定基本数値候補・重複予測日を統合。取得足基準。欠損検証と対等数値の外部検証は未実装。")
+    with st.expander("ADX・価格帯別出来高・波動論"):
+        up=q.High.diff()
+        down=-q.Low.diff()
+        tr=pd.concat([q.High-q.Low,(q.High-q.Close.shift()).abs(),(q.Low-q.Close.shift()).abs()],axis=1).max(axis=1)
+        smooth=lambda x:x.ewm(alpha=1/14,adjust=False,min_periods=14).mean()
+        plus=100*smooth(up.where((up>down)&(up>0),0))/smooth(tr).replace(0,np.nan)
+        minus=100*smooth(down.where((down>up)&(down>0),0))/smooth(tr).replace(0,np.nan)
+        adx=smooth(100*(plus-minus).abs()/(plus+minus).replace(0,np.nan))
+        st.metric("ADX(14)",f"{adx.iloc[-1]:.1f}")
+        st.line_chart(pd.DataFrame({"ADX":adx,"+DI":plus,"-DI":minus}).tail(60))
+        if "Volume" in q and q.Volume.tail(60).sum()>0 and q.Close.tail(60).nunique()>1:
+            w=q.tail(60).copy()
+            w["帯"]=pd.cut((w.High+w.Low+w.Close)/3,20,duplicates="drop").astype(str)
+            st.bar_chart(w.groupby("帯").Volume.sum())
+            st.caption("各足の代表価格に全出来高を配分した近似。約定別分布ではない。")
+        else:
+            st.info("価格帯別出来高を算出できません。")
+        turns=[]
+        for i,k,v in peaks:
+            if turns and turns[-1][0]==i:
+                continue
+            if turns and turns[-1][1]==k:
+                if (k=="高値" and v>turns[-1][2]) or (k=="安値" and v<turns[-1][2]):
+                    turns[-1]=(i,k,v)
+            else:
+                turns.append((i,k,v))
+        if len(turns)>=3:
+            aa,bb,cc=turns[-3:]
+            A,B,C=aa[2],bb[2],cc[2]
+            st.write({"A":A,"B":B,"C":C,"N":C+B-A,"V":2*B-C,"E":2*B-A,"NT":2*C-A})
+            st.caption("交互局所極値による機械的ABC候補。正式な波動認定ではない。")
+            st.line_chart(pd.Series([v for i,k,v in turns[-20:]],index=[q.index[i] for i,k,v in turns[-20:]]))
+    with st.expander("信用需給・空売り・企業情報"):
+        st.caption("公表日付きデータのみ使用。JPX原本CSVを入力する方式とYahoo企業情報の取得。")
+        uploaded=st.file_uploader("信用・空売りCSV（date,buy,sell,short）",type=["csv"])
+        if uploaded:
+            try:
+                f=pd.read_csv(uploaded)
+                f["date"]=pd.to_datetime(f.date,errors="raise")
+                f=f.sort_values("date").drop_duplicates("date")
+                f=f[f.date<=pd.Timestamp.now(tz="Asia/Tokyo").tz_localize(None).normalize()]
+                for col in ["buy","sell","short"]:
+                    f[col]=pd.to_numeric(f[col],errors="raise")
+                f["信用倍率"]=f.buy/f.sell.replace(0,np.nan)
+                st.dataframe(f.tail(8))
+                st.line_chart(f.set_index("date")[["buy","sell","short"]])
+                st.caption("入力元・公表日・単位は利用者が確認。自動取得ではない。")
+            except Exception as e:
+                st.error(str(e))
+        if st.button("企業情報・ニュースを取得"):
+            try:
+                t=yf.Ticker(symbol)
+                info=t.get_info()
+                st.write({k:info.get(k) for k in ["longName","marketCap","trailingPE","forwardPE","revenueGrowth","earningsGrowth"]})
+                for item in (t.news or [])[:10]:
+                    c=item.get("content",item)
+                    st.write(c.get("pubDate",c.get("providerPublishTime","時刻不明")),c.get("title",""))
+                    url=(c.get("canonicalUrl") or {}).get("url") or c.get("link")
+                    if url and url.startswith("https://"): st.write(url)
+                st.caption("見出し・財務指標の参考表示。ニュースの方向判定は未検証。")
+            except Exception as e:
+                st.warning("企業情報取得不可: "+str(e))
+    with st.expander("自己改善：時系列検証"):
+        st.caption("過去の区間で閾値を選び、次の区間だけで評価。自動売買や永続的なモデル変更は行いません。")
+        results=[]
+        for k in ["ich","total"]:
+            for start in range(max(100,len(q)//2),len(q)-20, max(20,len(q)//10)):
+                end=min(len(q),start+max(20,len(q)//10))
+                def returns(t):
+                    pos=pd.Series(np.where(q[k]>=t,1,np.where(q[k]<=-t,-1,0)),index=q.index).shift(1)
+                    ret=pos*(q.Close/q.Open-1)-pos.abs()*cost/10000
+                    return ret.where(pos!=0)
+                choices=[]
+                for t in ([1,2,3] if k=="ich" else [2,3,4,5]):
+                    rr=returns(t).iloc[:start].dropna()
+                    if len(rr)>=30: choices.append((rr.mean(),t))
+                if not choices: continue
+                _,t=max(choices)
+                rr=returns(t).iloc[start:end].dropna()
+                if len(rr):
+                    results.append({"方式":k,"検証開始":str(q.index[start]),"閾値":t,"件数":len(rr),"勝率":(rr>0).mean(),"平均収益":rr.mean(),"PF":rr[rr>0].sum()/(-rr[rr<0].sum()) if (rr<0).any() else None})
+        st.dataframe(pd.DataFrame(results))
+        st.download_button("検証結果CSV",pd.DataFrame(results).to_csv(index=False).encode("utf-8-sig"),"walk_forward.csv")
     st.subheader("資金管理（現物買い）")
     capital=st.number_input("資金 円",min_value=0,value=450000)
     risk=st.slider("許容損失 %",0.5,3.0,1.0)
