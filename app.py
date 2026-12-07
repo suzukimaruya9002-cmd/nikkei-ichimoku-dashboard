@@ -14,14 +14,14 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"], [data-
 [data-testid="stCaptionContainer"] {color:#a5a6b3!important}
 button[kind="primary"] {background:#f4c400!important;color:#080808!important}
 
-.block-container {padding: 0.9rem 0.8rem 3rem;max-width:1200px}
+.block-container {padding: 4.5rem 0.8rem 3rem;max-width:1200px}
 h1 {font-size:1.5rem!important;margin-bottom:.25rem!important}
 h2 {font-size:1.15rem!important}
 [data-testid="stMetricValue"] {font-size:1.35rem}
 [data-testid="stMetricLabel"] {font-size:.75rem}
 div[data-testid="stHorizontalBlock"] {gap:.4rem}
 @media(max-width:700px) {
-.block-container {padding:.65rem .55rem 2rem}
+.block-container {padding:4.5rem .55rem 2rem}
 [data-testid="stMetricValue"] {font-size:1.15rem}
 [data-testid="stMetricDelta"] {font-size:.7rem}
 }
@@ -31,9 +31,10 @@ st.markdown("""<style>
 .block-container {padding-top: 5rem !important;}
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
+st.title("株価｜一目均衡表")
 if st.button("総合分析を開く →", type="primary", use_container_width=True):
     st.switch_page("pages/2_Integrated_Analysis.py")
-st.title("株価｜一目均衡表")
+
 st.caption("日経平均・東証個別銘柄 / 日足・週足・分足 / Yahoo Finance提供（遅延あり）")
 ticker_options={"日経平均":"^N225","トヨタ自動車（7203）":"7203.T","イビデン（4062）":"4062.T","ソフトバンクグループ（9984）":"9984.T","任意の東証銘柄":"custom"}
 choice=st.selectbox("分析対象",list(ticker_options),key="ticker_choice")
