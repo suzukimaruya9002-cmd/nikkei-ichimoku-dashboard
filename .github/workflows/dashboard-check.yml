@@ -28,8 +28,16 @@ jobs:
           while day.weekday()>=5:
               day-=datetime.timedelta(days=1)
           url=f'https://datafeed.dukascopy.com/datafeed/XAUUSD/{day.year}/{day.month-1:02d}/{day.day:02d}/BID_candles_min_1.bi5'
-          with urllib.request.urlopen(url, timeout=30) as r:
-              data=lzma.decompress(r.read())
+          import time
+          for attempt in range(3):
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as r:
+                      data=lzma.decompress(r.read())
+                  break
+              except (OSError, urllib.error.URLError) as e:
+                  print(f'Dukascopy attempt {attempt+1}: {e}', flush=True)
+                  if attempt==2: raise
+                  time.sleep(5)
           assert len(data)>0 and len(data)%24==0
           print('Dukascopy minute archive schema OK')
           PY
