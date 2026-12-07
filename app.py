@@ -94,13 +94,28 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.4")
+st.subheader("今日の売買戦略｜4対象 v3.5")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
     st.markdown("**フジクラ：戻り売り監視**｜2,400円付近で失速確認後、仮想売建2,400円、損切り2,470円、利確2,240円。新規期限12/10。")
     st.markdown("**日経平均：見送り**｜59,329円割れ・60,738円回復を監視。")
     st.caption("2026/12/7時点の仮説。現在の注文指示ではありません。")
+@st.cache_data(ttl=60,show_spinner=False)
+def gold_spot_quote():
+    import json
+    from urllib.request import urlopen, Request
+    with urlopen(Request("https://xaus.com/api/v1/spot?compact=1",headers={"User-Agent":"GoldResearchDashboard/1.0"}),timeout=12) as response:
+        data=json.load(response)
+    state=data.get("data_state",{})
+    stamp=pd.to_datetime(state.get("as_of") or data.get("updated_at"),utc=True,errors="coerce")
+    price=float(data["spot_usd_oz"])
+    if not np.isfinite(price) or price<=0 or pd.isna(stamp):
+        raise ValueError("価格または配信時刻が不正")
+    age=(pd.Timestamp.now(tz="UTC")-stamp).total_seconds()
+    fresh=state.get("status")=="fresh" and 0<=age<=600
+    return price,stamp,fresh,state.get("source","不明")
+
 @st.cache_data(ttl=900,show_spinner=False)
 def swing_daily(sym):
     x=yf.download(sym,period="1y",interval="1d",auto_adjust=False,progress=False,multi_level_index=False)
@@ -109,6 +124,7 @@ def swing_daily(sym):
     return x.sort_index().dropna(subset=["Open","High","Low","Close"])
 if st.button("4対象の戦略データを更新",key="swing_refresh"):
     swing_daily.clear()
+    gold_spot_quote.clear()
 from datetime import datetime as swing_datetime
 from zoneinfo import ZoneInfo as swing_zone
 import math as swing_math
@@ -205,7 +221,16 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
         st.markdown(f"**{swing_name}**")
         if swing_sym=="XAUUSD=X":
             st.markdown("[TradingView XAUUSD（ICE）で価格確認](https://jp.tradingview.com/symbols/XAUUSD/)")
-            st.caption("計算データはYahoo Finance XAUUSD=X。ICE配信値との一致は未確認。取得不能時は判定保留。金先物への代替なし。")
+            try:
+                gp,gt,gfresh,gsource=gold_spot_quote()
+                st.metric("XAUS スポット参考価格",f"{gp:,.2f} USD/oz")
+                st.caption("配信時刻 "+gt.tz_convert("Asia/Tokyo").strftime("%m/%d %H:%M:%S JST")+" ｜ "+str(gsource))
+                if not gfresh: st.warning("価格遅延・鮮度未確認：新規判断保留")
+            except Exception as e:
+                st.warning("XAUS価格取得不可：新規判断保留")
+            st.caption("XAUSは参考気配値。ICEとの一致未確認。ローソク足の正式接続は未完了。")
+            st.info("Dukascopyのローソク足接続・検証が完了するまでゴールドの売買判定を保留します。")
+            continue
         if strategy_mode=="デイトレ":
             render_daytrade(swing_sym)
             continue
