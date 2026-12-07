@@ -26,6 +26,8 @@ div[data-testid="stHorizontalBlock"] {gap:.4rem}
 [data-testid="stMetricDelta"] {font-size:.7rem}
 }
 </style>""",unsafe_allow_html=True)
+if st.button("総合分析を開く →", type="primary", use_container_width=True):
+    st.switch_page("pages/2_Integrated_Analysis.py")
 st.title("株価｜一目均衡表")
 st.caption("日経平均・東証個別銘柄 / 日足・週足・分足 / Yahoo Finance提供（遅延あり）")
 ticker_options={"日経平均":"^N225","トヨタ自動車（7203）":"7203.T","イビデン（4062）":"4062.T","ソフトバンクグループ（9984）":"9984.T","任意の東証銘柄":"custom"}
