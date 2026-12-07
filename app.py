@@ -463,13 +463,26 @@ with st.expander("長期時間論・統計検証",expanded=True):
         same=next((x for x in reversed(peaks[:j]) if x[1]==k and x[0]<i),None)
         prior=next((x for x in reversed(peaks[:j]) if x[0]<i),None)
         rows.append({"起点":q.index[i].strftime("%Y/%m/%d"),"種類":k,"価格":round(p,2),"確定日":q.index[i+5].strftime("%Y/%m/%d"),"最新まで":len(q)-i,"同種間隔":i-same[0]+1 if same else None,"前転換点から":i-prior[0]+1 if prior else None})
-    st.dataframe(pd.DataFrame(rows).tail(30).iloc[::-1],hide_index=True,use_container_width=True)
-    chart=go.Figure(go.Candlestick(x=q.index,open=q.Open,high=q.High,low=q.Low,close=q.Close,name="実測"))
+    st.markdown("**時間論チャート｜スマホ表示 v2.4**")
+    nview=st.selectbox("表示本数",[30,60,90,180,365],index=1,key="time_mobile_window")
+    labels=st.checkbox("経過本数をチャートに表示（直近4点）",value=False,key="time_mobile_labels")
+    w=q.tail(nview)
+    chart=go.Figure(go.Candlestick(x=w.index,open=w.Open,high=w.High,low=w.Low,close=w.Close,name="実測",increasing_line_color="#ef5350",decreasing_line_color="#26a69a"))
+    visible=[x for x in peaks if x[0]>=len(q)-len(w)]
     for k,col in [("高値","#f5c400"),("安値","#27d6e4")]:
-        pp=[x for x in peaks if x[1]==k][-12:]
-        chart.add_trace(go.Scatter(x=[q.index[x[0]] for x in pp],y=[x[2] for x in pp],mode="markers+text",text=[str(len(q)-x[0])+"本" for x in pp],textposition="top center",marker=dict(color=col,size=7),name=k))
-    chart.update_layout(template="plotly_dark",height=430,xaxis_rangeslider_visible=False,margin=dict(l=0,r=0,t=10,b=10))
-    st.plotly_chart(chart,use_container_width=True)
+        pp=[x for x in visible if x[1]==k]
+        chart.add_trace(go.Scatter(x=[q.index[x[0]] for x in pp],y=[x[2] for x in pp],mode="markers",text=[str(len(q)-x[0])+"本" for x in pp],hovertemplate="%{x|%m/%d}<br>%{y:,.0f}円<br>%{text}<extra></extra>",marker=dict(color=col,size=8),name=k))
+    if labels:
+        for i,k,p in visible[-4:]:
+            chart.add_annotation(x=q.index[i],y=p,text=str(len(q)-i)+"本",showarrow=False,yshift=14 if k=="高値" else -14,font=dict(size=10))
+    chart.update_layout(template="plotly_dark",height=360,showlegend=False,xaxis_rangeslider_visible=False,margin=dict(l=4,r=8,t=12,b=25),xaxis=dict(type="category",nticks=5,tickformat="%m/%d"),yaxis=dict(side="right",tickformat=",.0f",nticks=5),dragmode="pan")
+    chart.update_xaxes(type="date",rangebreaks=[dict(bounds=["sat","mon"])],tickformat="%m/%d",nticks=5)
+    st.plotly_chart(chart,use_container_width=True,config={"displayModeBar":False,"scrollZoom":False})
+    st.caption("黄色＝高値、青色＝安値。点をタップすると経過本数を確認できます。表示本数は分析計算に影響しません。")
+    for item in rows[-3:][::-1]:
+        st.write(f"**{item['起点']} {item['種類']}**　{item['価格']:,.0f}円 ｜ {item['最新まで']}本")
+    if st.checkbox("転換点の詳細表を表示",key="time_mobile_table"):
+        st.dataframe(pd.DataFrame(rows).tail(30).iloc[::-1],hide_index=True,use_container_width=True)
     # Forecasts are generated only when the anchor and comparison interval are known.
     forecasts={}
     for j,(i,k,p) in enumerate(peaks):
@@ -487,7 +500,11 @@ with st.expander("長期時間論・統計検証",expanded=True):
         if len(q)-1<=t<=len(q)+65:
             upcoming.append({"最新足から":t-len(q)+1,"重複起点数":len(set(x[0] for x in fs)),"根拠":" / ".join(f"{q.index[i]:%m/%d} {typ}{n}" for i,typ,n in sorted(fs))})
     st.write("変化候補（将来の取引日付は未確定のため本数表示）")
-    st.dataframe(pd.DataFrame(upcoming),hide_index=True,use_container_width=True)
+    for item in upcoming[:5]:
+        st.write(f"**{item['最新足から']}本先** ｜ {item['重複起点数']}起点")
+        st.caption(item["根拠"])
+    if st.checkbox("全変化候補を表示",key="time_mobile_candidates"):
+        st.dataframe(pd.DataFrame(upcoming),hide_index=True,use_container_width=True)
     actual=set(i for i,k,p in peaks)
     # Holdout is fixed at the last 30% of available history; no tuning on it.
     cut=int(len(q)*0.7)
