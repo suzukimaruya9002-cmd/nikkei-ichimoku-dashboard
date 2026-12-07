@@ -5,6 +5,8 @@ import yfinance as yf
 import plotly.graph_objects as go
 
 st.set_page_config(page_title="統合株式分析",layout="wide")
+if st.button("← 一目均衡表に戻る", use_container_width=True):
+    st.switch_page("app.py")
 st.title("統合株式分析")
 st.caption("研究用・自動発注なし。Yahoo Financeの遅延・欠損に注意。")
 symbol=st.selectbox("銘柄",["4062.T","5803.T","^N225","任意"])
