@@ -39,7 +39,7 @@ if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=T
     import yfinance as yf
     import plotly.graph_objects as go
     
-    st.title("統合株式分析 v2.1")
+    st.title("統合株式分析 v2.2")
     st.caption("研究用・自動発注なし。Yahoo Financeの遅延・欠損に注意。")
     symbol=st.selectbox("銘柄",["4062.T","5803.T","^N225","任意"])
     if symbol=="任意":
@@ -154,6 +154,43 @@ if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=T
         eq=(1+ret.fillna(0)).cumprod()
         dd=(eq/eq.cummax()-1).min()
         st.write(k,{"後半検証件数":len(trades),"勝率":float((trades>0).mean()) if len(trades) else None,"平均収益率":float(trades.mean()) if len(trades) else None,"最大DD":float(dd)})
+    with st.expander("追加分析・市場環境",expanded=False):
+        intraday=interval in ["1m","5m","15m"]
+        if intraday and "Volume" in d and d.Volume.sum()>0:
+            day=pd.Series(d.index.date,index=d.index)
+            v=d.Volume
+            vw=(((d.High+d.Low+d.Close)/3)*v).groupby(day).cumsum()/v.groupby(day).cumsum().replace(0,np.nan)
+            st.metric("当日概算VWAP",f"{vw.iloc[-1]:,.2f}")
+            st.line_chart(pd.DataFrame({"株価":d.Close,"VWAP":vw}).tail(60))
+        else:
+            st.info("有効な分足出来高がないためVWAPは判定しません。")
+        st.metric("ATR(14)",f"{last.ATR:,.2f}")
+        sd=q.Close.rolling(20).std(ddof=0)
+        st.line_chart(pd.DataFrame({"終値":q.Close,"上限":q.MA20+2*sd,"下限":q.MA20-2*sd}).tail(60))
+        if st.button("市場環境を取得"):
+            for market in ["^N225","^TOPX","^GSPC","JPY=X","^VIX","^TNX"]:
+                try:
+                    m=load(market,"1d")
+                    st.write(market,str(m.index[-1]),round(float(m.Close.iloc[-1]),2),round(float(m.Close.pct_change().iloc[-1])*100,2))
+                except Exception:
+                    st.write(market,"取得不可")
+        st.caption("市場環境は参考表示。未検証の相関をスコアに加えません。")
+        st.markdown("[JPX 信用取引情報](https://www.jpx.co.jp/markets/statistics-equities/margin/index.html) / [空売り残高](https://www.jpx.co.jp/markets/public/short-selling/index.html) / [適時開示](https://www.release.tdnet.info/inbs/I_main_00.html)")
+        st.caption("信用・空売り・開示の自動取得は未接続。")
+    with st.expander("時間論の固定ルール検証"):
+        nums=[9,17,26,33,42,65,76,129,172,226]
+        actual={i for i,k,v in peaks}
+        predicted={i+n-1 for i,k,v in peaks for n in nums if i+n-1>i+5}
+        lo=max(80,int(len(q)*.7))
+        hi=len(q)-9
+        eligible=set(range(lo,max(lo,hi+1)))
+        tested=predicted & eligible
+        out=[]
+        for tol in [0,1,3]:
+            hits=lambda seq:sum(any(i+j in actual for j in range(-tol,tol+1)) for i in seq)
+            out.append({"許容本数":tol,"予測件数":len(tested),"適中件数":hits(tested),"適中率":hits(tested)/len(tested) if tested else None,"無条件頻度":hits(eligible)/len(eligible) if eligible else None})
+        st.dataframe(pd.DataFrame(out))
+        st.caption("後半30%・固定基本数値候補・重複予測日を統合。取得足基準。欠損検証と対等数値の外部検証は未実装。")
     st.subheader("資金管理（現物買い）")
     capital=st.number_input("資金 円",min_value=0,value=450000)
     risk=st.slider("許容損失 %",0.5,3.0,1.0)
