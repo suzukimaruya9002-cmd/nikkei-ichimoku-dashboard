@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.5")
+st.subheader("今日の売買戦略｜4対象 v3.6")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -116,8 +116,72 @@ def gold_spot_quote():
     fresh=state.get("status")=="fresh" and 0<=age<=600
     return price,stamp,fresh,state.get("source","不明")
 
+@st.cache_data(ttl=3600,show_spinner=False)
+def gold_archive(kind, start):
+    import lzma, struct
+    from urllib.request import urlopen, Request
+    from urllib.error import HTTPError
+    path=f"{start.year}/{start.month-1:02d}"
+    path+=f"/{start.day:02d}/BID_candles_min_1.bi5" if kind=="minute" else "/BID_candles_hour_1.bi5"
+    url="https://datafeed.dukascopy.com/datafeed/XAUUSD/"+path
+    try:
+        with urlopen(Request(url,headers={"User-Agent":"GoldResearchDashboard/1.0"}),timeout=15) as response:
+            raw=response.read()
+    except HTTPError as e:
+        if e.code==404 and kind=="minute" and start.weekday()>=5: return []
+        raise
+    if not raw: return []
+    data=lzma.decompress(raw)
+    if len(data)%24: raise ValueError("Dukascopy record size mismatch")
+    rows=[]
+    for sec,o,c,l,h,v in struct.iter_unpack(">IIIIIf",data):
+        if not (0<l<=min(o,c)<=max(o,c)<=h and 0<=sec<(86400 if kind=="minute" else 32*86400)): raise ValueError("Invalid OHLC")
+        rows.append((start+pd.Timedelta(seconds=sec),o/1000,h/1000,l/1000,c/1000,v))
+    return rows
+
+@st.cache_data(ttl=300,show_spinner=False)
+def gold_candles(interval,years=1):
+    now=pd.Timestamp.now(tz="UTC")
+    if interval=="5m":
+        starts=pd.date_range(now.normalize()-pd.Timedelta(days=7),now.normalize(),freq="D")
+        kind="minute"; rule="5min"; step=pd.Timedelta(minutes=5)
+    else:
+        first=(now-pd.DateOffset(years=years)).normalize().replace(day=1)
+        starts=pd.date_range(first,now.normalize().replace(day=1),freq="MS")
+        kind="hour"; rule="1D"; step=pd.Timedelta(days=1)
+    rows=[]
+    for start in starts:
+        rows.extend(gold_archive(kind,start))
+    if not rows: raise ValueError("Dukascopy data unavailable")
+    d=pd.DataFrame(rows,columns=["Date","Open","High","Low","Close","Volume"]).set_index("Date").sort_index()
+    d=d[~d.index.duplicated(keep="last")]
+    d=d[d.Volume>0]
+    d=d.resample(rule).agg({"Open":"first","High":"max","Low":"min","Close":"last","Volume":"sum"}).dropna()
+    d=d[d.index+step<=now]
+    if len(d)<80: raise ValueError("Dukascopy history insufficient")
+    return d
+
+def gold_history_test(d,hold,cost):
+    c=d.Close; h=d.High; l=d.Low
+    t=(h.rolling(9).max()+l.rolling(9).min())/2
+    k=(h.rolling(26).max()+l.rolling(26).min())/2
+    a=((t+k)/2).shift(26); b=((h.rolling(52).max()+l.rolling(52).min())/2).shift(26)
+    m=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean()
+    sig=m.ewm(span=9,adjust=False).mean()
+    bull=(c>a)&(c>b)&(t>k)&(c>c.shift(26))&(m>sig)&(c>c.rolling(20).mean())
+    bear=(c<a)&(c<b)&(t<k)&(c<c.shift(26))&(m<sig)&(c<c.rolling(20).mean())
+    out=[]; i=max(80,int(len(d)*.7))
+    while i+hold-1<len(d):
+        j=i+hold-1
+        side=1 if bull.iloc[i-1] else -1 if bear.iloc[i-1] else 0
+        if not side: i+=1; continue
+        out.append(side*(float(c.iloc[j])/float(d.Open.iloc[i])-1)-cost/100)
+        i=j+1
+    return pd.Series(out,dtype=float)
+
 @st.cache_data(ttl=900,show_spinner=False)
 def swing_daily(sym):
+    if sym=="XAUUSD=X": return gold_candles("1d")
     x=yf.download(sym,period="1y",interval="1d",auto_adjust=False,progress=False,multi_level_index=False)
     if isinstance(x.columns,pd.MultiIndex):
         x.columns=x.columns.get_level_values(0)
@@ -125,12 +189,15 @@ def swing_daily(sym):
 if st.button("4対象の戦略データを更新",key="swing_refresh"):
     swing_daily.clear()
     gold_spot_quote.clear()
+    gold_candles.clear()
+    gold_archive.clear()
 from datetime import datetime as swing_datetime
 from zoneinfo import ZoneInfo as swing_zone
 import math as swing_math
 swing_now=swing_datetime.now(swing_zone("Asia/Tokyo"))
 @st.cache_data(ttl=60,show_spinner=False)
 def daytrade_data(sym):
+    if sym=="XAUUSD=X": return gold_candles("5m").tz_convert("Asia/Tokyo")
     x=yf.download(sym,period="5d",interval="5m",auto_adjust=False,progress=False,multi_level_index=False)
     if isinstance(x.columns,pd.MultiIndex):
         x.columns=x.columns.get_level_values(0)
@@ -228,9 +295,29 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
                 if not gfresh: st.warning("価格遅延・鮮度未確認：新規判断保留")
             except Exception as e:
                 st.warning("XAUS価格取得不可：新規判断保留")
-            st.caption("XAUSは参考気配値。ICEとの一致未確認。ローソク足の正式接続は未完了。")
-            st.info("Dukascopyのローソク足接続・検証が完了するまでゴールドの売買判定を保留します。")
-            continue
+            st.caption("ローソク足：Dukascopy BID。XAUSとは混合しません。UTC日足。配信・欠損検証前の参考分析。")
+            with st.expander("価格照合・長期過去検証"):
+                tv=st.number_input("TradingViewの同時刻価格（手入力）",min_value=0.0,value=0.0,step=0.1)
+                if tv>0 and "gp" in locals() and gfresh:
+                    st.write(f"XAUSとの差 {gp-tv:+.2f} USD/oz ({(gp/tv-1):+.3%})")
+                    st.caption("同時刻かは利用者確認。自動照合ではありません。")
+                years=st.selectbox("日足履歴（年）",[1,3,5],index=1)
+                hold=st.selectbox("保有営業日",[2,5,10,20],index=1)
+                cost=st.number_input("往復費用（%）",min_value=0.0,value=0.1,step=0.01,key="gold_bt_cost")
+                if st.button("長期検証を実行",key="gold_bt_run"):
+                    try:
+                        d=gold_candles("1d",years)
+                        v=gold_history_test(d,hold,cost)
+                        st.caption(f"取得期間 {d.index[0]:%Y/%m/%d}〜{d.index[-1]:%Y/%m/%d}｜後半30%検証")
+                        if v.empty: st.info("取引なし")
+                        else:
+                            eq=(1+v).cumprod()
+                            st.metric("勝率",f"{(v>0).mean():.1%}")
+                            st.metric("平均純収益率",f"{v.mean():+.3%}")
+                            st.metric("取引件数",len(v))
+                            st.line_chart((eq-1)*100)
+                        st.caption("固定保有・BID参考価格・固定費用。欠損、スプレッド、金利、実注文未検証。")
+                    except Exception as e: st.warning(f"検証保留：{e}")
         if strategy_mode=="デイトレ":
             render_daytrade(swing_sym)
             continue
