@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.3")
+st.subheader("今日の売買戦略｜4対象 v3.4")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -125,11 +125,11 @@ def daytrade_data(sym):
         x.index=x.index.tz_convert("Asia/Tokyo")
     return x[x.index+pd.Timedelta(minutes=5)<=pd.Timestamp.now(tz="Asia/Tokyo")]
 def strategy_chart(x,levels,intraday=False):
-    unit=" USD/oz" if swing_sym=="GC=F" else "円"
+    unit=" USD/oz" if swing_sym=="XAUUSD=X" else "円"
     chart_key="strategy_"+swing_sym+("_day" if intraday else "_swing")
     options=[12,24,48,78] if intraday else [15,30,60]
     n=st.radio("表示本数",options,index=1,horizontal=True,key=chart_key+"_window_v29")
-    if intraday and swing_sym!="GC=F":
+    if intraday and swing_sym!="XAUUSD=X":
         x=x[x.index.date==x.index[-1].date()]
     w=x.tail(n)
     labels=list(w.index.strftime("%m/%d %H:%M" if intraday else "%m/%d"))
@@ -154,7 +154,7 @@ def render_daytrade(sym):
     try:
         z=daytrade_data(sym)
         if z.empty: raise ValueError("5分足なし")
-        gold=sym=="GC=F"
+        gold=sym=="XAUUSD=X"
         unit=" USD/oz" if gold else "円"
         dates=(z.index.tz_convert("America/New_York")+pd.Timedelta(hours=6)).date if gold else z.index.date
         session=dates[-1]
@@ -200,15 +200,18 @@ def render_daytrade(sym):
 strategy_mode=st.radio("取引スタイル",["スイング","デイトレ"],horizontal=True,key="strategy_style")
 if st.button("デイトレデータ更新",key="day_refresh"):
     daytrade_data.clear()
-for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均"),("GC=F","ゴールド（金先物）")]:
+for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均"),("XAUUSD=X","ゴールド（XAUUSD）")]:
     with st.container(border=True):
         st.markdown(f"**{swing_name}**")
+        if swing_sym=="XAUUSD=X":
+            st.markdown("[TradingView XAUUSD（ICE）で価格確認](https://jp.tradingview.com/symbols/XAUUSD/)")
+            st.caption("計算データはYahoo Finance XAUUSD=X。ICE配信値との一致は未確認。取得不能時は判定保留。金先物への代替なし。")
         if strategy_mode=="デイトレ":
             render_daytrade(swing_sym)
             continue
         try:
             x=swing_daily(swing_sym).copy()
-            gold=swing_sym=="GC=F"
+            gold=swing_sym=="XAUUSD=X"
             unit=" USD/oz" if gold else "円"
             if gold:
                 ny=pd.Timestamp.now(tz="America/New_York")
@@ -248,7 +251,7 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             for label,count,col in [("買い条件",nb,"#22c55e"),("売り条件",ns,"#ef4444")]:
                 blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(5))
                 st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/5</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
-            if gold: st.caption("金先物の確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
+            if gold: st.caption("金スポットの確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
             st.markdown("**"+("参考判断：" if gold else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
             with st.expander("条件別の判定・不足条件"):
                 for label,u,v in checks:
@@ -266,7 +269,7 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
                 target=entry+2*risk if buy else entry-2*risk
                 st.write(f"仮想入口 {entry:,.1f}{unit}")
                 st.write(f"損切り {stop:,.1f}{unit} ｜ 利確 {target:,.1f}{unit}")
-                if swing_sym not in ["^N225","GC=F"]:
+                if swing_sym not in ["^N225","XAUUSD=X"]:
                     shares=100*swing_math.floor(7500/(risk*100))
                     st.caption(f"損失予算7,500円での株数上限（費用前）: {shares}株")
                     if shares==0: st.warning("100株では予算超過：見送り")
