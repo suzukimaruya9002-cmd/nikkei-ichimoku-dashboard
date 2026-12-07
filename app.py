@@ -32,7 +32,7 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
-st.subheader("今日のスイング戦略｜3対象")
+st.subheader("今日のスイング戦略｜3対象 v2.5")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -79,7 +79,24 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             sell=bear and m.iloc[-1]<sig.iloc[-1] and p<c.rolling(20).mean().iloc[-1]
             st.caption(f"確定日足候補 {x.index[-1]:%Y/%m/%d} ｜ 終値 {p:,.1f}円")
             st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
-            st.write("簡易総合："+("買い監視" if buy else "売り監視" if sell else "見送り"))
+            checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
+            nb=sum(int(u) for _,u,v in checks); ns=sum(int(v) for _,u,v in checks)
+            diff=nb-ns
+            level=3+(3 if diff==5 else 2 if diff>=3 else 1 if diff>=1 else -3 if diff==-5 else -2 if diff<=-3 else -1 if diff<=-1 else 0)
+            names=["強い売り候補","売り候補","売り準備","中立","買い準備","買い候補","強い買い候補"]
+            colors=["#b91c1c","#ef4444","#d9a0a0","#777777","#86b99a","#22c55e","#15803d"]
+            cells="".join(f'<div style="flex:1;text-align:center;min-width:0"><div style="height:12px;background:{col};border-radius:3px;opacity:{1 if j==level else .42};outline:{ "2px solid white" if j==level else "none"}"></div><div style="font-size:13px;height:18px">{ "▲" if j==level else "&nbsp;"}</div></div>' for j,col in enumerate(colors))
+            st.markdown(f'<div style="font-size:20px;font-weight:700;color:{colors[level]}">{names[level]}</div><div style="display:flex;gap:4px;margin-top:10px">{cells}</div><div style="display:flex;justify-content:space-between;font-size:12px"><span>売り</span><span>中立</span><span>買い</span></div>',unsafe_allow_html=True)
+            for label,count,col in [("買い条件",nb,"#22c55e"),("売り条件",ns,"#ef4444")]:
+                blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(5))
+                st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/5</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
+            st.markdown("**注文判断："+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
+            with st.expander("条件別の判定・不足条件"):
+                for label,u,v in checks:
+                    st.write(f"{label}：{'🟢 買い' if u else '🔴 売り' if v else '⚪ 中立'}")
+                st.caption("買い不足："+("、".join(label for label,u,v in checks if not u) or "なし"))
+                st.caption("売り不足："+("、".join(label for label,u,v in checks if not v) or "なし"))
+            st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は従来の全5条件一致を維持。")
             up=float(h.tail(5).max()); down=float(l.tail(5).min())
             st.write(f"上抜け監視 {up:,.1f}円 ／ 下抜け監視 {down:,.1f}円")
             if buy or sell:
