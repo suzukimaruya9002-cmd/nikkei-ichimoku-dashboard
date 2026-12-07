@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.8")
+st.subheader("今日の売買戦略｜4対象 v3.9")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -195,6 +195,16 @@ def swing_daily(sym):
             y=y.sort_index().dropna(subset=["Open","High","Low","Close"])
             if not y.empty and (x.empty or y.index[-1].date()>x.index[-1].date()):
                 x=y
+    if x.empty or x.index[-1].date()<expected.date():
+        # Match the successful CI request exactly; merge only confirmed daily bars.
+        z=yf.Ticker(sym).history(period="1mo",interval="1d",auto_adjust=False,timeout=20)
+        if not z.empty:
+            z=z.sort_index().dropna(subset=["Open","High","Low","Close"])
+            z.index=pd.DatetimeIndex(z.index).tz_localize(None).normalize()
+            x.index=pd.DatetimeIndex(x.index).tz_localize(None).normalize()
+            z=z[z.index.date<=expected.date()]
+            x=pd.concat([x,z]).sort_index()
+            x=x[~x.index.duplicated(keep="last")]
     if x.empty or x.index[-1].date()<expected.date():
         raise ValueError(f"Yahoo日足未更新：必要日 {expected:%Y/%m/%d}、取得日 {x.index[-1].date() if not x.empty else 'なし'}。yfinance {yf.__version__} / pandas {pd.__version__} / JST {now:%H:%M:%S}")
     return x
