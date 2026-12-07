@@ -32,7 +32,7 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
-st.subheader("今日の売買戦略｜3対象 v2.9")
+st.subheader("今日の売買戦略｜3対象 v3.0")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -333,18 +333,72 @@ if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=T
     with st.expander("全候補・起点の詳細",expanded=False):
         st.dataframe(pd.DataFrame([{"今後の取引足":k,"重複数":len(v),"起点":"; ".join(v)} for k,v in sorted(candidates.items())[:30]]),hide_index=True,use_container_width=True)
     st.caption("根拠数は確率・信頼度ではありません。局所極値は右5本経過後に確定する独自モデルです。")
-    st.subheader("固定ルールの過去検証")
-    st.caption("次足始値→次足終値の仮想取引。手数料・滑りを往復控除。空売り制約・日跨ぎ制約は未反映。")
-    cost=st.number_input("往復コスト（bps）",min_value=0.0,value=10.0)
-    split=int(len(q)*0.7)
-    for k,t in [("ich",3),("total",4)]:
-        pos=np.where(q[k]>=t,1,np.where(q[k]<=-t,-1,0))
-        pos=pd.Series(pos,index=q.index).shift(1)
-        ret=(pos*(q.Close/q.Open-1)-abs(pos)*cost/10000).iloc[split:]
-        trades=ret[pos.iloc[split:]!=0].dropna()
-        eq=(1+ret.fillna(0)).cumprod()
-        dd=(eq/eq.cummax()-1).min()
-        st.write(k,{"後半検証件数":len(trades),"勝率":float((trades>0).mean()) if len(trades) else None,"平均収益率":float(trades.mean()) if len(trades) else None,"最大DD":float(dd)})
+    st.subheader("売買戦略の過去検証")
+    st.caption("固定シグナルの参考検証。データ後半30%を使用。実際の監視価格・損切りルールとは別の検証です。")
+    cost=st.number_input("往復コスト（%）",min_value=0.0,max_value=5.0,value=0.1,step=0.01,key="bt_cost_pct")
+    if interval in ["1m","5m","15m","1d"]:
+        intratest=interval in ["1m","5m","15m"]
+        hold=st.selectbox("保有本数（分足）" if intratest else "保有営業日数",[1,3,6,12] if intratest else [2,3,5,10,20],index=0,key="bt_hold")
+        st.caption("デイトレ検証：同一営業日内で完結" if intratest else "スイング検証：日足で複数営業日保有")
+        split=int(len(q)*0.7)
+        curves={}
+        for k,t,name in [("ich",3,"一目均衡表単独"),("total",4,"簡易総合分析")]:
+            records=[]
+            i=max(1,split)
+            while i+hold-1<len(q):
+                score=q[k].iloc[i-1]
+                side=1 if score>=t else -1 if score<=-t else 0
+                j=i+hold-1
+                if not side or (intratest and (q.index[i-1].date()!=q.index[i].date() or q.index[i].date()!=q.index[j].date())):
+                    i+=1
+                    continue
+                op=float(q.Open.iloc[i]); cl=float(q.Close.iloc[j])
+                if op>0 and np.isfinite(op) and np.isfinite(cl):
+                    records.append((q.index[j],side,side*(cl/op-1)-cost/100))
+                i=j+1
+            tr=pd.DataFrame(records,columns=["決済","方向","収益率"])
+            with st.container(border=True):
+                st.markdown("**"+name+"**")
+                if tr.empty:
+                    st.info("検証取引なし")
+                    continue
+                v=tr["収益率"]
+                wins=v[v>0]; losses=v[v<0]
+                eq=(1+v).cumprod()
+                peak=eq.cummax().clip(lower=1)
+                dd=(eq/peak-1).min()
+                pf=wins.sum()/(-losses.sum()) if len(losses) else None
+                streak=worst=0
+                for rr in v:
+                    streak=streak+1 if rr<0 else 0
+                    worst=max(worst,streak)
+                st.markdown("**"+("平均収益プラス（追加検証が必要）" if v.mean()>0 else "平均収益ゼロ以下：改善が必要")+"**")
+                c1,c2=st.columns(2)
+                c1.metric("取引回数",str(len(v))+"回")
+                c2.metric("勝率",f"{(v>0).mean():.1%}")
+                st.progress(float((v>0).mean()))
+                c1.metric("平均収益率",f"{v.mean():+.3%}")
+                c2.metric("最大資産下落率",f"{dd:.2%}")
+                c1.metric("PF",f"{pf:.2f}" if pf is not None else "算出不可")
+                c2.metric("最大連敗",f"{worst}回")
+                c1.metric("平均利益率",f"{wins.mean():+.3%}" if len(wins) else "—")
+                c2.metric("平均損失率",f"{losses.mean():+.3%}" if len(losses) else "—")
+                st.metric("累積収益率（全額再投資仮定）",f"{eq.iloc[-1]-1:+.2%}")
+                for side,label in [(1,"買い"),(-1,"空売り")]:
+                    vv=tr.loc[tr["方向"]==side,"収益率"]
+                    st.write(f"{label}：{len(vv)}回 ｜ 勝率 {(vv>0).mean():.1%} ｜ 平均 {vv.mean():+.3%}" if len(vv) else label+"：取引なし")
+                curves[name]=pd.Series((eq.values-1)*100,index=tr["決済"])
+        if curves:
+            cf=go.Figure()
+            for name,series in curves.items():
+                cf.add_trace(go.Scatter(x=series.index,y=series.values,mode="lines",name=name))
+            cf.add_hline(y=0,line_color="#888")
+            cf.update_layout(template="plotly_dark",height=300,margin=dict(l=5,r=5,t=10,b=30),legend=dict(orientation="h",y=1.12),yaxis=dict(ticksuffix="%",side="right",fixedrange=True),xaxis=dict(fixedrange=True,nticks=4),dragmode=False)
+            st.markdown("**累積収益率の比較**")
+            st.plotly_chart(cf,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+        st.caption("前足確定シグナル→次足始値→指定保有本数の終値。重複建玉なし。費用は固定率。逆日歩・信用規制・資金制約・損切り・窓開け時の注文執行は未モデル化。指数は参考値。")
+    else:
+        st.info("過去検証は分足または日足を選択してください。")
     with st.expander("追加分析・市場環境",expanded=False):
         intraday=interval in ["1m","5m","15m"]
         if intraday and "Volume" in d and d.Volume.sum()>0:
