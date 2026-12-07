@@ -77,10 +77,22 @@ jobs:
                       d=yf.Ticker(symbol).history(period=period,interval=interval,auto_adjust=False,timeout=20)
                       if d.empty: raise ValueError("empty data")
                       print(symbol,interval,"raw latest",d.index[-1],"expected",expected.date(),flush=True)
-                      if interval=="1d" and expected.date() not in d.index.date: failed=True
+                      if interval=="1d" and expected.date() not in d.dropna(subset=["Open","High","Low","Close"]).index.date: failed=True
                   except Exception as e:
                       print(symbol,interval,type(e).__name__,str(e),flush=True)
                       failed=True
+              # Compare actual OHLC payload across supported history request modes.
+              for opts in [{"period":"1d"},{"period":"5d"},{"period":"1mo","keepna":True},{"period":"1mo","repair":True},{"start":expected.strftime("%Y-%m-%d"),"end":(expected+pd.Timedelta(days=1)).strftime("%Y-%m-%d")}]:
+                  try:
+                      q=yf.Ticker(symbol)
+                      h=q.history(interval="1d",auto_adjust=False,timeout=20,**opts)
+                      valid=h.dropna(subset=["Open","High","Low","Close"])
+                      print(symbol,"variant",opts,"valid required day",expected.date() in valid.index.date,"missing",h[["Open","High","Low","Close"]].isna().sum().to_dict(),flush=True)
+                      md=q.history_metadata
+                      stamp=pd.to_datetime(md.get("regularMarketTime"),unit="s",utc=True,errors="coerce")
+                      print(symbol,"metadata quote timestamp",stamp,"price present",pd.notna(md.get("regularMarketPrice")),flush=True)
+                  except Exception as e:
+                      print(symbol,"variant failed",type(e).__name__,str(e),flush=True)
               try:
                   d=swing_daily(symbol)
                   assert len(d)>=80
