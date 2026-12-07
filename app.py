@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.10")
+st.subheader("今日の売買戦略｜4対象 v3.11")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -196,13 +196,21 @@ def swing_daily(sym):
     expected=now.normalize() if now.hour>=16 else now.normalize()-pd.Timedelta(days=1)
     while expected.weekday()>=5: expected-=pd.Timedelta(days=1)
     ticker=yf.Ticker(sym)
-    recent=normalize_jp_daily(ticker.history(period="1mo",interval="1d",auto_adjust=False,timeout=20))
-    hist=normalize_jp_daily(ticker.history(period="1y",interval="1d",auto_adjust=False,timeout=20))
+    raw_recent=ticker.history(period="1mo",interval="1d",auto_adjust=False,timeout=20)
+    raw_hist=yf.Ticker(sym).history(period="1y",interval="1d",auto_adjust=False,timeout=20)
+    recent=normalize_jp_daily(raw_recent)
+    hist=normalize_jp_daily(raw_hist)
+    def raw_status(d):
+        if d.empty: return "なし"
+        row=d.iloc[-1]
+        missing=[k for k in ["Open","High","Low","Close"] if k not in row.index or pd.isna(row[k])]
+        return str(d.index[-1])+(" 欠損:"+",".join(missing) if missing else " OHLC欠損なし")
+
     x=pd.concat([hist,recent]).sort_index()
     x=x[~x.index.duplicated(keep="last")]
     x=x[x.index.date<=expected.date()]
     if x.empty or x.index[-1].date()<expected.date():
-        raise ValueError(f"日足未更新：必要日 {expected:%Y/%m/%d}、短期取得日 {recent.index[-1].date() if not recent.empty else 'なし'}、長期取得日 {hist.index[-1].date() if not hist.empty else 'なし'}。yfinance {yf.__version__} / pandas {pd.__version__} / JST {now:%H:%M:%S}")
+        raise ValueError(f"日足未更新：必要日 {expected:%Y/%m/%d}、短期取得日 {recent.index[-1].date() if not recent.empty else 'なし'}、長期取得日 {hist.index[-1].date() if not hist.empty else 'なし'}。元データ短期 {raw_status(raw_recent)} / 長期 {raw_status(raw_hist)} / JST {now:%H:%M:%S}")
     return x
 from datetime import datetime as swing_datetime
 from zoneinfo import ZoneInfo as swing_zone
@@ -220,12 +228,12 @@ def daytrade_data(sym):
     else:
         x.index=x.index.tz_convert("Asia/Tokyo")
     return x[x.index+pd.Timedelta(minutes=5)<=pd.Timestamp.now(tz="Asia/Tokyo")]
-def strategy_chart(x,levels,intraday=False):
-    unit=" USD/oz" if swing_sym=="XAUUSD=X" else "円"
-    chart_key="strategy_"+swing_sym+("_day" if intraday else "_swing")
+def strategy_chart(x,levels,intraday=False,sym=None):
+    unit=" USD/oz" if sym=="XAUUSD=X" else "円"
+    chart_key="strategy_"+sym+("_day" if intraday else "_swing")
     options=[12,24,48,78] if intraday else [15,30,60]
     n=st.radio("表示本数",options,index=1,horizontal=True,key=chart_key+"_window_v29")
-    if intraday and swing_sym!="XAUUSD=X":
+    if intraday and sym!="XAUUSD=X":
         x=x[x.index.date==x.index[-1].date()]
     w=x.tail(n)
     labels=list(w.index.strftime("%m/%d %H:%M" if intraday else "%m/%d"))
@@ -289,7 +297,7 @@ def render_daytrade(sym):
         recent=today.tail(12)
         levels=[("直近60分高値（最大12本）",float(recent.High.max()),"#22c55e"),("最新足終値",p,"#f5c400"),("直近60分安値（最大12本）",float(recent.Low.min()),"#ef4444"),("前営業日高値",up,"#86b99a"),("前営業日安値",down,"#d9a0a0")]
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
-        strategy_chart(z,levels,True)
+        strategy_chart(z,levels,True,sym=sym)
         st.caption("前営業日高安の突破を監視。5分足の一目・MACD・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
     except Exception as e:
         st.warning(f"デイトレ判定保留：{e}")
@@ -299,11 +307,14 @@ if st.button("最新データ再取得（全対象）",key="day_refresh"):
     swing_daily.clear()
     gold_spot_quote.clear()
     gold_candles.clear()
-for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均"),("XAUUSD=X","ゴールド（XAUUSD）")]:
+st.toggle("日本株・日経平均を1分ごとに自動更新",value=True,key="strategy_autorefresh")
+def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
+    swing_now=swing_datetime.now(swing_zone("Asia/Tokyo"))
     with st.container(border=True):
         st.markdown(f"**{swing_name}**")
         if swing_sym=="XAUUSD=X":
             st.markdown("[TradingView XAUUSD（ICE）で価格確認](https://jp.tradingview.com/symbols/XAUUSD/)")
+            gp=None; gfresh=False
             try:
                 gp,gt,gfresh,gsource=gold_spot_quote()
                 st.metric("XAUS スポット参考価格",f"{gp:,.2f} USD/oz")
@@ -314,7 +325,7 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             st.caption("ローソク足：Dukascopy BID。XAUSとは混合しません。UTC日足。配信・欠損検証前の参考分析。")
             with st.expander("価格照合・長期過去検証"):
                 tv=st.number_input("TradingViewの同時刻価格（手入力）",min_value=0.0,value=0.0,step=0.1)
-                if tv>0 and "gp" in locals() and gfresh:
+                if tv>0 and gp is not None and gfresh:
                     st.write(f"XAUSとの差 {gp-tv:+.2f} USD/oz ({(gp/tv-1):+.3%})")
                     st.caption("同時刻かは利用者確認。自動照合ではありません。")
                 years=st.selectbox("日足履歴（年）",[1,3,5],index=1)
@@ -336,7 +347,7 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
                     except Exception as e: st.warning(f"検証保留：{e}")
         if strategy_mode=="デイトレ":
             render_daytrade(swing_sym)
-            continue
+            return
         try:
             x=swing_daily(swing_sym).copy()
             gold=swing_sym=="XAUUSD=X"
@@ -366,7 +377,7 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             bear=p<bot and t.iloc[-1]<k.iloc[-1] and p<c.iloc[-27]
             buy=bull and m.iloc[-1]>sig.iloc[-1] and p>c.rolling(20).mean().iloc[-1]
             sell=bear and m.iloc[-1]<sig.iloc[-1] and p<c.rolling(20).mean().iloc[-1]
-            st.caption(f"確定日足候補 {x.index[-1]:%Y/%m/%d} ｜ 終値 {p:,.1f}円")
+            st.caption(f"確定日足候補 {x.index[-1]:%Y/%m/%d} ｜ 終値 {p:,.1f}{unit}")
             st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
             checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
             nb=sum(int(u) for _,u,v in checks); ns=sum(int(v) for _,u,v in checks)
@@ -389,7 +400,7 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は従来の全5条件一致を維持。")
             up=float(h.tail(5).max()); down=float(l.tail(5).min())
             levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
-            strategy_chart(x,levels)
+            strategy_chart(x,levels,sym=swing_sym)
             if buy or sell:
                 entry=up if buy else down
                 risk=max(atr,1)
@@ -406,6 +417,15 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             st.caption("信用需給・決算・海外市場・費用は未反映。勝率未検証。自動発注なし。")
         except Exception as e:
             st.warning(f"判定保留：{e}")
+
+@st.fragment(run_every="60s" if st.session_state.strategy_autorefresh else None)
+def refresh_japan_strategy():
+    st.caption("分析画面の最終実行 "+pd.Timestamp.now(tz="Asia/Tokyo").strftime("%Y/%m/%d %H:%M:%S JST")+" ｜ 最新足の日付とは別")
+    for sym,name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
+        render_strategy_symbol(sym,name,st.session_state.strategy_style)
+refresh_japan_strategy()
+render_strategy_symbol("XAUUSD=X","ゴールド（XAUUSD）",strategy_mode)
+st.caption("ゴールドの履歴は配信元のアクセス制限を尊重し、1分ごとの自動再取得対象外。")
 if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=True, key="main_analysis_mode") == "総合分析":
     import streamlit as st
     import pandas as pd
