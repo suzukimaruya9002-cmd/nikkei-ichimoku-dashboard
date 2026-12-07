@@ -40,8 +40,8 @@ try:
     from pathlib import Path
     ledger=pd.read_csv(Path(__file__).resolve().parent/"data"/"proposal_results.csv")
     method=st.radio("分析方式",["総合分析","一目均衡表単独"],horizontal=True,key="ledger_method")
-    scope=st.selectbox("実績対象",["個別株合計","イビデン","フジクラ","日経平均（仮想指数）"],key="ledger_scope")
-    symbols={"個別株合計":["4062","5803"],"イビデン":["4062"],"フジクラ":["5803"],"日経平均（仮想指数）":["N225"]}
+    scope=st.selectbox("実績対象",["個別株合計","イビデン","フジクラ","日経平均（仮想指数）","ゴールド（仮想）"],key="ledger_scope")
+    symbols={"個別株合計":["4062","5803"],"イビデン":["4062"],"フジクラ":["5803"],"日経平均（仮想指数）":["N225"],"ゴールド（仮想）":["GOLD"]}
     ledger=ledger[ledger.method.eq("total" if method=="総合分析" else "ich") & ledger.symbol.astype(str).isin(symbols[scope])].copy()
     ledger=ledger.drop_duplicates("proposal_id",keep="last")
     ledger["net_pnl_jpy"]=pd.to_numeric(ledger.net_pnl_jpy,errors="coerce")
@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜3対象 v3.2")
+st.subheader("今日の売買戦略｜4対象 v3.3")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -107,7 +107,7 @@ def swing_daily(sym):
     if isinstance(x.columns,pd.MultiIndex):
         x.columns=x.columns.get_level_values(0)
     return x.sort_index().dropna(subset=["Open","High","Low","Close"])
-if st.button("3対象の戦略データを更新",key="swing_refresh"):
+if st.button("4対象の戦略データを更新",key="swing_refresh"):
     swing_daily.clear()
 from datetime import datetime as swing_datetime
 from zoneinfo import ZoneInfo as swing_zone
@@ -125,10 +125,11 @@ def daytrade_data(sym):
         x.index=x.index.tz_convert("Asia/Tokyo")
     return x[x.index+pd.Timedelta(minutes=5)<=pd.Timestamp.now(tz="Asia/Tokyo")]
 def strategy_chart(x,levels,intraday=False):
+    unit=" USD/oz" if swing_sym=="GC=F" else "円"
     chart_key="strategy_"+swing_sym+("_day" if intraday else "_swing")
     options=[12,24,48,78] if intraday else [15,30,60]
     n=st.radio("表示本数",options,index=1,horizontal=True,key=chart_key+"_window_v29")
-    if intraday:
+    if intraday and swing_sym!="GC=F":
         x=x[x.index.date==x.index[-1].date()]
     w=x.tail(n)
     labels=list(w.index.strftime("%m/%d %H:%M" if intraday else "%m/%d"))
@@ -148,16 +149,20 @@ def strategy_chart(x,levels,intraday=False):
     for name,val,col in levels:
         delta=(float(val)/float(w.Close.iloc[-1])-1)*100
         direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
-        st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}円 ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
+        st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
 def render_daytrade(sym):
     try:
         z=daytrade_data(sym)
         if z.empty: raise ValueError("5分足なし")
-        session=z.index[-1].date()
-        today=z[z.index.date==session]
-        prior=z[z.index.date<session]
+        gold=sym=="GC=F"
+        unit=" USD/oz" if gold else "円"
+        dates=(z.index.tz_convert("America/New_York")+pd.Timedelta(hours=6)).date if gold else z.index.date
+        session=dates[-1]
+        today=z[dates==session]
+        prior=z[dates<session]
         if len(prior)<80 or len(today)<1: raise ValueError("履歴不足")
-        prev=prior[prior.index.date==prior.index[-1].date()]
+        pdays=(prior.index.tz_convert("America/New_York")+pd.Timedelta(hours=6)).date if gold else prior.index.date
+        prev=prior[pdays==pdays[-1]]
         p=float(today.Close.iloc[-1])
         up=float(prev.High.max()); down=float(prev.Low.min())
         c=z.Close; h=z.High; l=z.Low
@@ -172,12 +177,15 @@ def render_daytrade(sym):
         bull=[p>max(a.iloc[-1],b.iloc[-1]),t.iloc[-1]>k.iloc[-1],p>c.iloc[-27],m.iloc[-1]>sig.iloc[-1],p>ref]
         bear=[p<min(a.iloc[-1],b.iloc[-1]),t.iloc[-1]<k.iloc[-1],p<c.iloc[-27],m.iloc[-1]<sig.iloc[-1],p<ref]
         nb=sum(map(int,bull)); ns=sum(map(int,bear))
-        st.caption(f"5分足開始 {today.index[-1]:%m/%d %H:%M} JST｜終値 {p:,.1f}円")
+        st.caption(f"5分足開始 {today.index[-1]:%m/%d %H:%M} JST｜終値 {p:,.1f}{unit}")
         age=(pd.Timestamp.now(tz="Asia/Tokyo")-(today.index[-1]+pd.Timedelta(minutes=5))).total_seconds()/60
         now=pd.Timestamp.now(tz="Asia/Tokyo")
         clock=now.hour*60+now.minute
         active=now.weekday()<5 and (540<=clock<690 or 750<=clock<930)
         fresh=active and session==now.date() and 0<=age<=15
+        if gold:
+            fresh=False
+            st.caption("NY時間18時を取引日境界とする参考集計。取引所の休日・短縮取引・配信遅延は未確認。")
         st.write("**"+("買い監視" if nb==5 else "売り監視" if ns==5 else "見送り")+"（参考方向）**")
         st.progress(nb/5,text=f"買い条件 {nb}/5")
         st.progress(ns/5,text=f"売り条件 {ns}/5")
@@ -192,7 +200,7 @@ def render_daytrade(sym):
 strategy_mode=st.radio("取引スタイル",["スイング","デイトレ"],horizontal=True,key="strategy_style")
 if st.button("デイトレデータ更新",key="day_refresh"):
     daytrade_data.clear()
-for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
+for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均"),("GC=F","ゴールド（金先物）")]:
     with st.container(border=True):
         st.markdown(f"**{swing_name}**")
         if strategy_mode=="デイトレ":
@@ -200,14 +208,20 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             continue
         try:
             x=swing_daily(swing_sym).copy()
-            if not x.empty and x.index[-1].date()==swing_now.date() and swing_now.hour<16:
+            gold=swing_sym=="GC=F"
+            unit=" USD/oz" if gold else "円"
+            if gold:
+                ny=pd.Timestamp.now(tz="America/New_York")
+                cutoff=ny.date() if ny.hour>=18 else (ny-pd.Timedelta(days=1)).date()
+                x=x[x.index.date<=cutoff]
+            if not gold and not x.empty and x.index[-1].date()==swing_now.date() and swing_now.hour<16:
                 x=x.iloc[:-1]
             if len(x)<80:
                 raise ValueError("確定日足の履歴不足")
             expected=swing_now.date() if swing_now.hour>=16 else (pd.Timestamp(swing_now.date())-pd.Timedelta(days=1)).date()
             while expected.weekday()>=5:
                 expected=(pd.Timestamp(expected)-pd.Timedelta(days=1)).date()
-            if x.index[-1].date()!=expected:
+            if not gold and x.index[-1].date()!=expected:
                 raise ValueError(f"最新営業日の確認不可（取得日 {x.index[-1]:%Y/%m/%d}、祝日も要確認）")
             c=x.Close; h=x.High; l=x.Low
             t=(h.rolling(9).max()+l.rolling(9).min())/2
@@ -234,7 +248,8 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
             for label,count,col in [("買い条件",nb,"#22c55e"),("売り条件",ns,"#ef4444")]:
                 blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(5))
                 st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/5</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
-            st.markdown("**注文判断："+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
+            if gold: st.caption("金先物の確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
+            st.markdown("**"+("参考判断：" if gold else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
             with st.expander("条件別の判定・不足条件"):
                 for label,u,v in checks:
                     st.write(f"{label}：{'🟢 買い' if u else '🔴 売り' if v else '⚪ 中立'}")
@@ -249,13 +264,13 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
                 risk=max(atr,1)
                 stop=entry-risk if buy else entry+risk
                 target=entry+2*risk if buy else entry-2*risk
-                st.write(f"仮想入口 {entry:,.1f}円")
-                st.write(f"損切り {stop:,.1f}円 ｜ 利確 {target:,.1f}円")
-                if swing_sym!="^N225":
+                st.write(f"仮想入口 {entry:,.1f}{unit}")
+                st.write(f"損切り {stop:,.1f}{unit} ｜ 利確 {target:,.1f}{unit}")
+                if swing_sym not in ["^N225","GC=F"]:
                     shares=100*swing_math.floor(7500/(risk*100))
                     st.caption(f"損失予算7,500円での株数上限（費用前）: {shares}株")
                     if shares==0: st.warning("100株では予算超過：見送り")
-                else: st.caption("指数の参考水準。実際のETF・先物の注文価格ではありません。")
+                else: st.caption("参考水準。実際の注文価格・契約数量・証拠金は取引商品ごとに異なります。")
                 st.caption("次の営業日の突破確認が条件。仮説の保有期限10営業日。")
             st.caption("信用需給・決算・海外市場・費用は未反映。勝率未検証。自動発注なし。")
         except Exception as e:
