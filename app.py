@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.6")
+st.subheader("今日の売買戦略｜4対象 v3.7")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -179,13 +179,25 @@ def gold_history_test(d,hold,cost):
         i=j+1
     return pd.Series(out,dtype=float)
 
-@st.cache_data(ttl=900,show_spinner=False)
+@st.cache_data(ttl=60,show_spinner=False)
 def swing_daily(sym):
     if sym=="XAUUSD=X": return gold_candles("1d")
-    x=yf.download(sym,period="1y",interval="1d",auto_adjust=False,progress=False,multi_level_index=False)
+    now=pd.Timestamp.now(tz="Asia/Tokyo")
+    expected=now.normalize() if now.hour>=16 else now.normalize()-pd.Timedelta(days=1)
+    while expected.weekday()>=5: expected-=pd.Timedelta(days=1)
+    x=yf.download(sym,start=(now-pd.DateOffset(years=1)).strftime("%Y-%m-%d"),end=(now+pd.Timedelta(days=1)).strftime("%Y-%m-%d"),interval="1d",auto_adjust=False,progress=False,multi_level_index=False,timeout=20)
     if isinstance(x.columns,pd.MultiIndex):
         x.columns=x.columns.get_level_values(0)
-    return x.sort_index().dropna(subset=["Open","High","Low","Close"])
+    x=x.sort_index().dropna(subset=["Open","High","Low","Close"])
+    if x.empty or x.index[-1].date()<expected.date():
+        y=yf.Ticker(sym).history(period="1y",interval="1d",auto_adjust=False,timeout=20)
+        if not y.empty:
+            y=y.sort_index().dropna(subset=["Open","High","Low","Close"])
+            if not y.empty and (x.empty or y.index[-1].date()>x.index[-1].date()):
+                x=y
+    if x.empty or x.index[-1].date()<expected.date():
+        raise ValueError(f"Yahoo日足未更新：必要日 {expected:%Y/%m/%d}、取得日 {x.index[-1].date() if not x.empty else 'なし'}。再取得待ち")
+    return x
 if st.button("4対象の戦略データを更新",key="swing_refresh"):
     swing_daily.clear()
     gold_spot_quote.clear()
@@ -281,8 +293,10 @@ def render_daytrade(sym):
     except Exception as e:
         st.warning(f"デイトレ判定保留：{e}")
 strategy_mode=st.radio("取引スタイル",["スイング","デイトレ"],horizontal=True,key="strategy_style")
-if st.button("デイトレデータ更新",key="day_refresh"):
+if st.button("最新データ再取得（全対象）",key="day_refresh"):
     daytrade_data.clear()
+    swing_daily.clear()
+    gold_spot_quote.clear()
 for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均"),("XAUUSD=X","ゴールド（XAUUSD）")]:
     with st.container(border=True):
         st.markdown(f"**{swing_name}**")
@@ -294,7 +308,7 @@ for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ")
                 st.caption("配信時刻 "+gt.tz_convert("Asia/Tokyo").strftime("%m/%d %H:%M:%S JST")+" ｜ "+str(gsource))
                 if not gfresh: st.warning("価格遅延・鮮度未確認：新規判断保留")
             except Exception as e:
-                st.warning("XAUS価格取得不可：新規判断保留")
+                st.warning(f"XAUS価格取得不可：{type(e).__name__}: {e}｜新規判断保留")
             st.caption("ローソク足：Dukascopy BID。XAUSとは混合しません。UTC日足。配信・欠損検証前の参考分析。")
             with st.expander("価格照合・長期過去検証"):
                 tv=st.number_input("TradingViewの同時刻価格（手入力）",min_value=0.0,value=0.0,step=0.1)
