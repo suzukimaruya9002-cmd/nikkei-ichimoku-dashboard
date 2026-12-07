@@ -26,6 +26,11 @@ div[data-testid="stHorizontalBlock"] {gap:.4rem}
 [data-testid="stMetricDelta"] {font-size:.7rem}
 }
 </style>""",unsafe_allow_html=True)
+
+st.markdown("""<style>
+.block-container {padding-top: 5rem !important;}
+@media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
+</style>""", unsafe_allow_html=True)
 if st.button("総合分析を開く →", type="primary", use_container_width=True):
     st.switch_page("pages/2_Integrated_Analysis.py")
 st.title("株価｜一目均衡表")
