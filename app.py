@@ -32,7 +32,7 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
-st.subheader("今日の売買戦略｜3対象 v2.7")
+st.subheader("今日の売買戦略｜3対象 v2.8")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -273,13 +273,15 @@ if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=T
     fig.update_xaxes(type="category",showgrid=True,gridcolor="#303644",rangeslider_visible=False,nticks=5)
     fig.update_xaxes(showticklabels=False,row=1,col=1)
     fig.update_xaxes(showticklabels=False,row=2,col=1)
-    fig.update_xaxes(showticklabels=True,tickangle=0,tickfont=dict(size=9),row=3,col=1)
+    fig.update_xaxes(showticklabels=True,tickangle=0,tickfont=dict(size=10),tickmode="array",tickvals=[x[j] for j in sorted(set([0,len(x)//3,2*len(x)//3,len(x)-1]))],ticktext=[z.index[j].strftime("%H:%M" if interval in ["1m","5m","15m"] else "%m/%d") for j in sorted(set([0,len(x)//3,2*len(x)//3,len(x)-1]))],row=3,col=1)
     fig.update_yaxes(side="right",gridcolor="#303644",nticks=5,tickfont=dict(size=10))
     fig.update_yaxes(range=[0,100],tickvals=[0,30,50,70,100],row=2,col=1)
     fig.update_layout(template="plotly_dark",height=680,margin=dict(l=3,r=5,t=15,b=35),showlegend=False,plot_bgcolor="#0b1020",paper_bgcolor="#0b1020",dragmode="pan")
     for label,y in [(f"RSI {z.RSI.iloc[-1]:.1f}",.43),(f"MACD {z.MACD.iloc[-1]:.1f} / Signal {z.Signal.iloc[-1]:.1f}",.20)]:
         fig.add_annotation(x=0,y=y,xref="paper",yref="paper",text=label,showarrow=False,xanchor="left",bgcolor="#0b1020",font=dict(size=11,color="#f5c75b"))
-    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False,"scrollZoom":True})
+    fig.update_xaxes(fixedrange=True)
+    fig.update_yaxes(fixedrange=True)
+    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False})
     st.caption("赤：上昇足／緑：下落足。RSI 30・70は目安。MACD棒はMACDとシグナルの差。欠損足・休場は横軸から省略。")
     st.subheader("時間論：確定局所極値")
     peaks=[]
@@ -293,14 +295,37 @@ if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=T
     for j,(i,k,v) in enumerate(peaks):
         for p,t,pv in peaks[max(0,j-8):j]:
             rows.append({"起点":str(q.index[p]),"終点":str(q.index[i]),"種類":t+"→"+k,"両端含む本数":i-p+1})
-    st.dataframe(pd.DataFrame(rows).tail(100),use_container_width=True)
+    with st.expander("過去の転換点・計算根拠（詳細）",expanded=False):
+        st.dataframe(pd.DataFrame(rows).tail(100),hide_index=True,use_container_width=True)
     candidates={}
     for i,k,v in peaks[-12:]:
         for n in [9,17,26,33,42,65,76,129,172,226]:
             at=i+n-1
             if at>=len(q):
                 candidates.setdefault(at-len(q)+1,[]).append(f"{q.index[i]} {k} / {n}")
-    st.dataframe(pd.DataFrame([{"今後の取引足":k,"重複数":len(v),"起点":"; ".join(v)} for k,v in sorted(candidates.items())[:30]]))
+    st.markdown("**次に注意する変化候補**")
+    st.caption("最新判定足："+q.index[-1].strftime("%m/%d %H:%M")+" ｜ 時間論は方向を予測しません。")
+    near=sorted(candidates.items())[:8]
+    if near:
+        for steps,roots in near[:3]:
+            with st.container(border=True):
+                st.markdown(f"**{steps}本先** ｜ 根拠 {len(roots)}件")
+                if interval in ["1m","5m","15m"]:
+                    mins=steps*int(interval[:-1])
+                    st.caption(f"取引時間換算 約{mins}分先（昼休み・休場・欠損足を除く。時計時刻ではない）")
+                elif interval=="1d":
+                    st.caption(f"約{steps}営業日先")
+                else:
+                    st.caption(f"約{steps}週先")
+                st.write("監視：高値・安値の更新、転換線と基準線の関係。時間到達だけでは売買しない。")
+        tf=go.Figure(go.Bar(x=[str(k)+"本先" for k,v in near],y=[len(v) for k,v in near],marker_color="#eac440",text=[len(v) for k,v in near],textposition="outside"))
+        tf.update_layout(template="plotly_dark",height=220,margin=dict(l=5,r=5,t=20,b=25),showlegend=False,dragmode=False,yaxis=dict(title="根拠数",rangemode="tozero",dtick=1,fixedrange=True),xaxis=dict(fixedrange=True))
+        st.plotly_chart(tf,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+    else:
+        st.info("変化候補なし")
+    with st.expander("全候補・起点の詳細",expanded=False):
+        st.dataframe(pd.DataFrame([{"今後の取引足":k,"重複数":len(v),"起点":"; ".join(v)} for k,v in sorted(candidates.items())[:30]]),hide_index=True,use_container_width=True)
+    st.caption("根拠数は確率・信頼度ではありません。局所極値は右5本経過後に確定する独自モデルです。")
     st.subheader("固定ルールの過去検証")
     st.caption("次足始値→次足終値の仮想取引。手数料・滑りを往復控除。空売り制約・日跨ぎ制約は未反映。")
     cost=st.number_input("往復コスト（bps）",min_value=0.0,value=10.0)
