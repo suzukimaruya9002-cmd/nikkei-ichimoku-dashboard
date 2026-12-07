@@ -55,12 +55,39 @@ def render():
     threshold=4 if key=="total" else 3
     st.metric("仮説スコア",f"{last[key]:.0f}", "上昇候補" if last[key]>=threshold else "下落候補" if last[key]<=-threshold else "見送り")
     st.caption("未検証のルールスコア。勝率ではない。信用需給・ニュース等は未接続。")
-    fig=go.Figure(go.Candlestick(x=d.index,open=d.Open,high=d.High,low=d.Low,close=d.Close,name="価格"))
-    for k in ["転換線","基準線","先行A","先行B"]:
-        fig.add_scatter(x=d.index,y=d[k],name=k,mode="lines",fill="tonexty" if k=="先行B" else None)
-    fig.update_layout(height=480,xaxis_rangeslider_visible=True,margin=dict(l=0,r=0,t=10,b=0))
-    st.plotly_chart(fig,use_container_width=True)
-    st.write("RSI",round(last.RSI,2),"MACD",round(last.MACD,2))
+    from plotly.subplots import make_subplots
+    st.caption("株価・RSI・MACD｜共通時間軸")
+    count=st.select_slider("表示本数",options=[30,60,100,150,300],value=100)
+    z=d.tail(count)
+    x=[str(t) for t in z.index]
+    fig=make_subplots(rows=3,cols=1,shared_xaxes=True,vertical_spacing=0.025,row_heights=[0.56,0.21,0.23])
+    fig.add_trace(go.Candlestick(x=x,open=z.Open,high=z.High,low=z.Low,close=z.Close,name="株価",increasing_line_color="#ff5030",decreasing_line_color="#20c765"),row=1,col=1)
+    overlays=st.multiselect("株価に重ねる線",["移動平均","一目均衡表"],default=["移動平均"])
+    if "移動平均" in overlays:
+        for n,color in [(5,"#eac440"),(20,"#ff7043"),(60,"#45b9c5")]:
+            fig.add_trace(go.Scatter(x=x,y=d.Close.rolling(n).mean().tail(count),name=f"MA{n}",line=dict(color=color,width=1.3)),row=1,col=1)
+    if "一目均衡表" in overlays:
+        for k,color in [("転換線","#eac440"),("基準線","#45b9c5"),("先行A","#74ad86"),("先行B","#aa7585")]:
+            fig.add_trace(go.Scatter(x=x,y=z[k],name=k,line=dict(color=color,width=1),fill="tonexty" if k=="先行B" else None,fillcolor="rgba(120,160,140,.15)"),row=1,col=1)
+    fig.add_trace(go.Scatter(x=x,y=z.RSI,name="RSI",line=dict(color="#ff7043",width=1.7)),row=2,col=1)
+    for level in [30,50,70]:
+        fig.add_hline(y=level,line_dash="dot",line_color="#777",row=2,col=1)
+    hist=z.MACD-z.Signal
+    fig.add_trace(go.Bar(x=x,y=hist,name="ヒストグラム",marker_color=["#f04e65" if v>=0 else "#349bd1" for v in hist]),row=3,col=1)
+    for k,color in [("MACD","#44cf80"),("Signal","#eac440")]:
+        fig.add_trace(go.Scatter(x=x,y=z[k],name=k,line=dict(color=color,width=1.5)),row=3,col=1)
+    fig.add_hline(y=0,line_color="#888",row=3,col=1)
+    fig.update_xaxes(type="category",showgrid=True,gridcolor="#303644",rangeslider_visible=False,nticks=5)
+    fig.update_xaxes(showticklabels=False,row=1,col=1)
+    fig.update_xaxes(showticklabels=False,row=2,col=1)
+    fig.update_xaxes(showticklabels=True,tickangle=0,tickfont=dict(size=9),row=3,col=1)
+    fig.update_yaxes(side="right",gridcolor="#303644",nticks=5,tickfont=dict(size=10))
+    fig.update_yaxes(range=[0,100],tickvals=[0,30,50,70,100],row=2,col=1)
+    fig.update_layout(template="plotly_dark",height=680,margin=dict(l=3,r=5,t=15,b=35),showlegend=False,plot_bgcolor="#0b1020",paper_bgcolor="#0b1020",dragmode="pan")
+    for label,y in [(f"RSI {z.RSI.iloc[-1]:.1f}",.43),(f"MACD {z.MACD.iloc[-1]:.1f} / Signal {z.Signal.iloc[-1]:.1f}",.20)]:
+        fig.add_annotation(x=0,y=y,xref="paper",yref="paper",text=label,showarrow=False,xanchor="left",bgcolor="#0b1020",font=dict(size=11,color="#f5c75b"))
+    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False,"scrollZoom":True})
+    st.caption("赤：上昇足／緑：下落足。RSI 30・70は目安。MACD棒はMACDとシグナルの差。欠損足・休場は横軸から省略。")
     st.subheader("時間論：確定局所極値")
     peaks=[]
     for i in range(5,len(q)-5):
