@@ -70,3 +70,30 @@ jobs:
                       failed=True
           if failed: raise SystemExit("Quote freshness or connection check failed; holidays require separate calendar validation")
           PY
+  alternative-quotes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Stooq authorized CSV availability
+        env:
+          STOOQ_API_KEY: ${{ secrets.STOOQ_API_KEY }}
+        run: |
+          python - <<'PY'
+          import csv, io, os, urllib.request, urllib.parse, datetime
+          key=os.getenv("STOOQ_API_KEY")
+          if not key:
+              raise SystemExit("Stooq API key required; no authentication bypass attempted")
+          failed=False
+          for symbol in ["4062.jp","5803.jp","^nkx"]:
+              try:
+                  q=urllib.parse.urlencode({"s":symbol,"i":"d","apikey":key})
+                  with urllib.request.urlopen("https://stooq.com/q/d/l/?"+q,timeout=20) as r:
+                      rows=list(csv.DictReader(io.StringIO(r.read().decode())))
+                  valid=[x for x in rows if x.get("Date") and all(float(x[k])>0 for k in ["Open","High","Low","Close"])]
+                  assert valid
+                  print(symbol,"latest",max(x["Date"] for x in valid))
+              except Exception as e:
+                  print(symbol,type(e).__name__)
+                  failed=True
+          if failed: raise SystemExit("Alternative feed unavailable")
+          PY
