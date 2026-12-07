@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.13")
+st.subheader("今日の売買戦略｜4対象 v3.14")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -367,6 +367,23 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
                 x=swing_daily(swing_sym).copy()
             except Exception:
                 x=st.session_state.get("emergency_daily_"+swing_sym)
+                if x is None and swing_sym!="XAUUSD=X":
+                    verified=st.session_state.get("emergency_close_"+swing_sym,0.0)
+                    verified_date=st.session_state.get("emergency_close_date")
+                    if verified>0 and verified_date is not None and st.session_state.get("emergency_close_confirm",False):
+                        raw=yf.Ticker(swing_sym).history(period="1y",interval="1d",auto_adjust=False,timeout=20)
+                        idx=pd.DatetimeIndex(raw.index)
+                        if idx.tz is not None: idx=idx.tz_convert("Asia/Tokyo").tz_localize(None)
+                        raw.index=idx.normalize()
+                        dt=pd.Timestamp(verified_date)
+                        if dt not in raw.index or raw.index.duplicated().any(): raise ValueError("補完対象の日足が存在しないか重複しています")
+                        row=raw.loc[dt]
+                        if not pd.isna(row.Close): raise ValueError("終値欠損以外の問題は手入力で補完しません")
+                        if not 0<float(row.Low)<=min(float(row.Open),verified)<=max(float(row.Open),verified)<=float(row.High): raise ValueError("入力終値と取得OHLCが不整合")
+                        raw.loc[dt,"Close"]=verified
+                        x=normalize_jp_daily(raw)
+                        x.attrs["reference_source"]="利用者入力の確定終値で欠損を補完（参考）"
+
                 if x is None or swing_sym=="XAUUSD=X": raise
                 x=x.copy()
                 manual=True
@@ -443,6 +460,12 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
         except Exception as e:
             st.warning(f"判定保留：{e}")
 
+with st.expander("緊急用：欠損した確定終値だけを入力"):
+    st.caption("証券会社の現物市場の確定終値を確認して入力。日付・高安の整合性を検証し、欠損時だけ補完。セッション内の参考分析です。")
+    st.date_input("確定日足の日付",value=(pd.Timestamp.now(tz="Asia/Tokyo")-pd.Timedelta(days=1)).date(),key="emergency_close_date")
+    for cs,cn in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
+        st.number_input(cn+" 確定終値",min_value=0.0,value=0.0,step=0.01,key="emergency_close_"+cs)
+    st.checkbox("日付・銘柄・確定終値を証券会社等で確認した",key="emergency_close_confirm")
 with st.expander("緊急用：確定日足CSVを読み込む（自動取得障害時）"):
     st.caption("証券会社等から利用可能な未調整日足CSVを用意。列名 Date,Open,High,Low,Close（Volume任意）。80営業日以上。ファイルはセッション内で使用し、GitHubには保存しません。")
     for csv_sym,csv_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
