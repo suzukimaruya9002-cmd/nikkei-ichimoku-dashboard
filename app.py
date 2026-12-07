@@ -32,7 +32,7 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
-st.subheader("今日の売買戦略｜3対象 v2.8")
+st.subheader("今日の売買戦略｜3対象 v2.9")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -64,23 +64,29 @@ def daytrade_data(sym):
     return x[x.index+pd.Timedelta(minutes=5)<=pd.Timestamp.now(tz="Asia/Tokyo")]
 def strategy_chart(x,levels,intraday=False):
     chart_key="strategy_"+swing_sym+("_day" if intraday else "_swing")
-    options=[24,48,78] if intraday else [15,30,60]
-    n=st.radio("表示本数",options,index=1,horizontal=True,key=chart_key+"_window")
+    options=[12,24,48,78] if intraday else [15,30,60]
+    n=st.radio("表示本数",options,index=1,horizontal=True,key=chart_key+"_window_v29")
+    if intraday:
+        x=x[x.index.date==x.index[-1].date()]
     w=x.tail(n)
-    labels=w.index.strftime("%m/%d %H:%M" if intraday else "%m/%d")
+    labels=list(w.index.strftime("%m/%d %H:%M" if intraday else "%m/%d"))
     f=go.Figure(go.Candlestick(x=labels,open=w.Open,high=w.High,low=w.Low,close=w.Close,increasing_line_color="#ef5350",decreasing_line_color="#26a69a",showlegend=False))
+    lo=float(w.Low.min()); hi=float(w.High.max())
+    pad=max((hi-lo)*.15,abs(float(w.Close.iloc[-1]))*.001,1)
+    bottom=lo-pad; top=hi+pad
+    visible=[]
     for name,val,col in levels:
-        f.add_hline(y=float(val),line_color=col,line_dash="dash",line_width=1.5)
-    vals=[float(v) for _,v,_ in levels]+[float(w.Low.min()),float(w.High.max())]
-    pad=max((max(vals)-min(vals))*.07,1)
-    f.update_layout(template="plotly_dark",height=300,margin=dict(l=4,r=8,t=8,b=24),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",nticks=5),yaxis=dict(side="right",tickformat=",.1f",range=[min(vals)-pad,max(vals)+pad]),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020")
-    f.update_layout(dragmode=False,hovermode=False)
-    f.update_xaxes(fixedrange=True)
-    f.update_yaxes(fixedrange=True)
-    st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_"+str(n))
+        if bottom<=float(val)<=top:
+            f.add_hline(y=float(val),line_color=col,line_dash="dash",line_width=1.4)
+            visible.append(name)
+    ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
+    f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
+    st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
+    st.caption("表示範囲はローソク足に合わせて自動調整。遠い価格は下に表示。")
     for name,val,col in levels:
         delta=(float(val)/float(w.Close.iloc[-1])-1)*100
-        st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">━ {name}</span><b>{val:,.1f}円 ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
+        direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
+        st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}円 ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
 def render_daytrade(sym):
     try:
         z=daytrade_data(sym)
@@ -114,7 +120,8 @@ def render_daytrade(sym):
         st.progress(nb/5,text=f"買い条件 {nb}/5")
         st.progress(ns/5,text=f"売り条件 {ns}/5")
         if not fresh: st.warning("場外またはデータ遅延：新規判断保留。過去足の参考表示。")
-        levels=[("前営業日高値",up,"#22c55e"),("最新足終値",p,"#f5c400"),("前営業日安値",down,"#ef4444")]
+        recent=today.tail(12)
+        levels=[("直近60分高値（最大12本）",float(recent.High.max()),"#22c55e"),("最新足終値",p,"#f5c400"),("直近60分安値（最大12本）",float(recent.Low.min()),"#ef4444"),("前営業日高値",up,"#86b99a"),("前営業日安値",down,"#d9a0a0")]
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
         strategy_chart(z,levels,True)
         st.caption("前営業日高安の突破を監視。5分足の一目・MACD・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
