@@ -32,6 +32,72 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
+st.subheader("今日のスイング戦略｜3対象")
+st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
+with st.expander("12/7報告・固定検証記録",expanded=False):
+    st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
+    st.markdown("**フジクラ：戻り売り監視**｜2,400円付近で失速確認後、仮想売建2,400円、損切り2,470円、利確2,240円。新規期限12/10。")
+    st.markdown("**日経平均：見送り**｜59,329円割れ・60,738円回復を監視。")
+    st.caption("2026/12/7時点の仮説。現在の注文指示ではありません。")
+@st.cache_data(ttl=900,show_spinner=False)
+def swing_daily(sym):
+    x=yf.download(sym,period="1y",interval="1d",auto_adjust=False,progress=False,multi_level_index=False)
+    if isinstance(x.columns,pd.MultiIndex):
+        x.columns=x.columns.get_level_values(0)
+    return x.sort_index().dropna(subset=["Open","High","Low","Close"])
+if st.button("3対象の戦略データを更新",key="swing_refresh"):
+    swing_daily.clear()
+from datetime import datetime as swing_datetime
+from zoneinfo import ZoneInfo as swing_zone
+import math as swing_math
+swing_now=swing_datetime.now(swing_zone("Asia/Tokyo"))
+for swing_sym,swing_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
+    with st.container(border=True):
+        st.markdown(f"**{swing_name}**")
+        try:
+            x=swing_daily(swing_sym).copy()
+            if not x.empty and x.index[-1].date()==swing_now.date() and swing_now.hour<16:
+                x=x.iloc[:-1]
+            if len(x)<80:
+                raise ValueError("確定日足の履歴不足")
+            expected=swing_now.date() if swing_now.hour>=16 else (pd.Timestamp(swing_now.date())-pd.Timedelta(days=1)).date()
+            while expected.weekday()>=5:
+                expected=(pd.Timestamp(expected)-pd.Timedelta(days=1)).date()
+            if x.index[-1].date()!=expected:
+                raise ValueError(f"最新営業日の確認不可（取得日 {x.index[-1]:%Y/%m/%d}、祝日も要確認）")
+            c=x.Close; h=x.High; l=x.Low
+            t=(h.rolling(9).max()+l.rolling(9).min())/2
+            k=(h.rolling(26).max()+l.rolling(26).min())/2
+            a=((t+k)/2).shift(26); b=((h.rolling(52).max()+l.rolling(52).min())/2).shift(26)
+            m=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean()
+            sig=m.ewm(span=9,adjust=False).mean()
+            atr=pd.concat([h-l,(h-c.shift()).abs(),(l-c.shift()).abs()],axis=1).max(axis=1).rolling(14).mean().iloc[-1]
+            p=float(c.iloc[-1]); top=max(a.iloc[-1],b.iloc[-1]); bot=min(a.iloc[-1],b.iloc[-1])
+            bull=p>top and t.iloc[-1]>k.iloc[-1] and p>c.iloc[-27]
+            bear=p<bot and t.iloc[-1]<k.iloc[-1] and p<c.iloc[-27]
+            buy=bull and m.iloc[-1]>sig.iloc[-1] and p>c.rolling(20).mean().iloc[-1]
+            sell=bear and m.iloc[-1]<sig.iloc[-1] and p<c.rolling(20).mean().iloc[-1]
+            st.caption(f"確定日足候補 {x.index[-1]:%Y/%m/%d} ｜ 終値 {p:,.1f}円")
+            st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
+            st.write("簡易総合："+("買い監視" if buy else "売り監視" if sell else "見送り"))
+            up=float(h.tail(5).max()); down=float(l.tail(5).min())
+            st.write(f"上抜け監視 {up:,.1f}円 ／ 下抜け監視 {down:,.1f}円")
+            if buy or sell:
+                entry=up if buy else down
+                risk=max(atr,1)
+                stop=entry-risk if buy else entry+risk
+                target=entry+2*risk if buy else entry-2*risk
+                st.write(f"仮想入口 {entry:,.1f}円")
+                st.write(f"損切り {stop:,.1f}円 ｜ 利確 {target:,.1f}円")
+                if swing_sym!="^N225":
+                    shares=100*swing_math.floor(7500/(risk*100))
+                    st.caption(f"損失予算7,500円での株数上限（費用前）: {shares}株")
+                    if shares==0: st.warning("100株では予算超過：見送り")
+                else: st.caption("指数の参考水準。実際のETF・先物の注文価格ではありません。")
+                st.caption("次の営業日の突破確認が条件。仮説の保有期限10営業日。")
+            st.caption("信用需給・決算・海外市場・費用は未反映。勝率未検証。自動発注なし。")
+        except Exception as e:
+            st.warning(f"判定保留：{e}")
 if st.radio("分析モード", ["一目均衡表", "総合分析"], horizontal=True, key="main_analysis_mode") == "総合分析":
     import streamlit as st
     import pandas as pd
