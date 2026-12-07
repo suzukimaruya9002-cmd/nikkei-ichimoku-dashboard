@@ -94,7 +94,7 @@ try:
 except Exception as e:
     st.warning("提案実績を取得できません："+str(e))
 
-st.subheader("今日の売買戦略｜4対象 v3.11")
+st.subheader("今日の売買戦略｜4対象 v3.12")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -349,7 +349,15 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             render_daytrade(swing_sym)
             return
         try:
-            x=swing_daily(swing_sym).copy()
+            manual=False
+            try:
+                x=swing_daily(swing_sym).copy()
+            except Exception:
+                x=st.session_state.get("emergency_daily_"+swing_sym)
+                if x is None or swing_sym=="XAUUSD=X": raise
+                x=x.copy()
+                manual=True
+                st.warning("利用者提供CSVによる参考分析。配信元と確定値は未独立検証。")
             gold=swing_sym=="XAUUSD=X"
             unit=" USD/oz" if gold else "円"
             if gold:
@@ -391,7 +399,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
                 blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(5))
                 st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/5</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
             if gold: st.caption("金スポットの確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
-            st.markdown("**"+("参考判断：" if gold else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
+            st.markdown("**"+("参考判断：" if gold or manual else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
             with st.expander("条件別の判定・不足条件"):
                 for label,u,v in checks:
                     st.write(f"{label}：{'🟢 買い' if u else '🔴 売り' if v else '⚪ 中立'}")
@@ -417,6 +425,25 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             st.caption("信用需給・決算・海外市場・費用は未反映。勝率未検証。自動発注なし。")
         except Exception as e:
             st.warning(f"判定保留：{e}")
+
+with st.expander("緊急用：確定日足CSVを読み込む（自動取得障害時）"):
+    st.caption("証券会社等から利用可能な未調整日足CSVを用意。列名 Date,Open,High,Low,Close（Volume任意）。80営業日以上。ファイルはセッション内で使用し、GitHubには保存しません。")
+    for csv_sym,csv_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
+        uploaded=st.file_uploader(csv_name+" 日足CSV",type=["csv"],key="emergency_csv_"+csv_sym)
+        st.session_state["emergency_daily_"+csv_sym]=None
+        if uploaded is not None:
+            try:
+                d=pd.read_csv(uploaded)
+                d=d.rename(columns={"日付":"Date","始値":"Open","高値":"High","安値":"Low","終値":"Close","出来高":"Volume"})
+                d["Date"]=pd.to_datetime(d["Date"],errors="raise")
+                for col in ["Open","High","Low","Close"]:
+                    d[col]=pd.to_numeric(d[col].astype(str).str.replace(",","",regex=False),errors="raise")
+                d=normalize_jp_daily(d.set_index("Date"))
+                valid=(d.Low>0)&(d.Low<=d[["Open","Close"]].min(axis=1))&(d.High>=d[["Open","Close"]].max(axis=1))
+                if len(d)<80 or not valid.all(): raise ValueError("80本以上の正常なOHLCが必要")
+                st.session_state["emergency_daily_"+csv_sym]=d
+                st.caption(f"{csv_name}：{len(d)}本、最新 {d.index[-1]:%Y/%m/%d}。提供元・銘柄・確定値は利用者確認。")
+            except Exception as e: st.warning(f"CSV読込不可：{e}")
 
 @st.fragment(run_every="60s" if st.session_state.strategy_autorefresh else None)
 def refresh_japan_strategy():
