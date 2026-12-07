@@ -1,0 +1,35 @@
+name: Dashboard smoke checks
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 20 * * *'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m compileall -q app.py
+      - name: Check public gold data endpoints
+        run: |
+          python - <<'PY'
+          import urllib.request, json, datetime, lzma
+          with urllib.request.urlopen('https://xaus.com/api/v1/spot?compact=1', timeout=20) as r:
+              d=json.load(r)
+          assert float(d['spot_usd_oz']) > 0
+          print('XAUS quote schema OK')
+          day=datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(days=4)
+          while day.weekday()>=5:
+              day-=datetime.timedelta(days=1)
+          url=f'https://datafeed.dukascopy.com/datafeed/XAUUSD/{day.year}/{day.month-1:02d}/{day.day:02d}/BID_candles_min_1.bi5'
+          with urllib.request.urlopen(url, timeout=30) as r:
+              data=lzma.decompress(r.read())
+          assert len(data)>0 and len(data)%24==0
+          print('Dukascopy minute archive schema OK')
+          PY
