@@ -32,7 +32,7 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
-st.subheader("今日の売買戦略｜3対象 v2.6")
+st.subheader("今日の売買戦略｜3対象 v2.7")
 st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
 with st.expander("12/7報告・固定検証記録",expanded=False):
     st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
@@ -63,7 +63,10 @@ def daytrade_data(sym):
         x.index=x.index.tz_convert("Asia/Tokyo")
     return x[x.index+pd.Timedelta(minutes=5)<=pd.Timestamp.now(tz="Asia/Tokyo")]
 def strategy_chart(x,levels,intraday=False):
-    w=x.tail(48 if intraday else 30)
+    chart_key="strategy_"+swing_sym+("_day" if intraday else "_swing")
+    options=[24,48,78] if intraday else [15,30,60]
+    n=st.radio("表示本数",options,index=1,horizontal=True,key=chart_key+"_window")
+    w=x.tail(n)
     labels=w.index.strftime("%m/%d %H:%M" if intraday else "%m/%d")
     f=go.Figure(go.Candlestick(x=labels,open=w.Open,high=w.High,low=w.Low,close=w.Close,increasing_line_color="#ef5350",decreasing_line_color="#26a69a",showlegend=False))
     for name,val,col in levels:
@@ -71,7 +74,10 @@ def strategy_chart(x,levels,intraday=False):
     vals=[float(v) for _,v,_ in levels]+[float(w.Low.min()),float(w.High.max())]
     pad=max((max(vals)-min(vals))*.07,1)
     f.update_layout(template="plotly_dark",height=300,margin=dict(l=4,r=8,t=8,b=24),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",nticks=5),yaxis=dict(side="right",tickformat=",.1f",range=[min(vals)-pad,max(vals)+pad]),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020")
-    st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False},key="strategy_"+swing_sym+("_day" if intraday else "_swing"))
+    f.update_layout(dragmode=False,hovermode=False)
+    f.update_xaxes(fixedrange=True)
+    f.update_yaxes(fixedrange=True)
+    st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_"+str(n))
     for name,val,col in levels:
         delta=(float(val)/float(w.Close.iloc[-1])-1)*100
         st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">━ {name}</span><b>{val:,.1f}円 ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
