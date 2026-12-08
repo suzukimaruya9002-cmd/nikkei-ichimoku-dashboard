@@ -220,13 +220,27 @@ def swing_daily(sym):
             md=q.history_metadata
             stamp=pd.to_datetime(md.get("regularMarketTime"),unit="s",utc=True,errors="coerce")
             price=md.get("regularMarketPrice")
-            if (pd.notna(stamp) and stamp.tz_convert("Asia/Tokyo").date()==expected.date()
-                and stamp.tz_convert("Asia/Tokyo").hour*60+stamp.tz_convert("Asia/Tokyo").minute>=930
-                and price is not None and abs(float(price)-float(row.Close))<=0.011
-                and 0<float(row.Low)<=min(float(row.Open),float(row.Close))<=max(float(row.Open),float(row.Close))<=float(row.High)):
+            local_stamp=stamp.tz_convert("Asia/Tokyo") if pd.notna(stamp) else None
+            verified=(local_stamp is not None and local_stamp.date()==expected.date()
+                and local_stamp.hour*60+local_stamp.minute>=930
+                and price is not None and abs(float(price)-float(row.Close))<=0.011)
+            source="Yahoo explicit session + closing quote metadata (same provider)"
+            # During the next session the quote metadata no longer describes the completed day.
+            # Corroborate the exact daily close with the completed session's final five-minute bar.
+            if not verified and local_stamp is not None and local_stamp.date()>expected.date():
+                try:
+                    bars=yf.Ticker(sym).history(start=start,end=end,interval="5m",auto_adjust=False,timeout=20)
+                    if not bars.empty and bars.index.tz is not None:
+                        bars=bars.tz_convert("Asia/Tokyo").sort_index()
+                        last=bars[(bars.index.date==expected.date()) & (bars.index.hour*60+bars.index.minute==925)]
+                        verified=len(last)==1 and abs(float(last.iloc[0].Close)-float(row.Close))<=0.011
+                        if verified: source="Yahoo explicit session + final five-minute close (same provider)"
+                except Exception:
+                    verified=False
+            if (verified and 0<float(row.Low)<=min(float(row.Open),float(row.Close))<=max(float(row.Open),float(row.Close))<=float(row.High)):
                 x=pd.concat([x,exact]).sort_index()
                 x=x[~x.index.duplicated(keep="last")]
-                x.attrs["daily_source"]="Yahoo explicit session + closing quote metadata (same provider)"
+                x.attrs["daily_source"]=source
     if x.empty or x.index[-1].date()<expected.date():
         raise ValueError(f"日足未更新：必要日 {expected:%Y/%m/%d}、短期取得日 {recent.index[-1].date() if not recent.empty else 'なし'}、長期取得日 {hist.index[-1].date() if not hist.empty else 'なし'}。元データ短期 {raw_status(raw_recent)} / 長期 {raw_status(raw_hist)} / JST {now:%H:%M:%S}")
     return x
