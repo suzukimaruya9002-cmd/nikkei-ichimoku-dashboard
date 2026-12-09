@@ -352,6 +352,17 @@ def strategy_chart(x,levels,intraday=False,sym=None):
             p.add_hline(y=0,line_color="#888888")
         p.update_layout(template="plotly_dark",height=180,margin=dict(l=4,r=8,t=28,b=25),title=dict(text="RSI (14)" if kind=="RSI" else "MACD (12,26,9)",font=dict(size=13)),showlegend=kind=="MACD",legend=dict(orientation="h",y=1.02,x=0),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",xaxis=dict(type="category",categoryorder="array",categoryarray=labels,tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],fixedrange=True),yaxis=dict(side="right",fixedrange=True))
         st.plotly_chart(p,use_container_width=True,config={"displayModeBar":False,"staticPlot":True},key=chart_key+"_"+kind+"_"+str(n))
+        if kind=="RSI":
+            st.markdown("**RSI単独のエントリー候補**")
+            st.markdown("🟢 買い：30を下から上抜け（反転）、または50を上抜け（上昇の勢い）。")
+            st.markdown("🔴 売り：70を上から下抜け（反転）、または50を下抜け（下降の勢い）。")
+            st.caption("見送り：30以下で下落中、70以上で上昇中、50付近で方向不明。")
+        else:
+            st.markdown("**MACD単独のエントリー候補**")
+            st.markdown("🟢 買い：青線が橙線を上抜け。0より下は反転、上は上昇継続候補。")
+            st.markdown("🔴 売り：青線が橙線を下抜け。0より上は反転、下は下降継続候補。")
+            st.caption("見送り：線が接近し交差を繰り返す場合。")
+        st.caption("確定足で判断する参考条件。勝率未検証。")
     st.caption("表示範囲はローソク足に合わせて自動調整。遠い価格は下に表示。")
     for name,val,col in levels:
         delta=(float(val)/float(w.Close.iloc[-1])-1)*100
