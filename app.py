@@ -33,75 +33,6 @@ st.markdown("""<style>
 @media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
 </style>""", unsafe_allow_html=True)
 st.title("株価｜一目均衡表")
-st.subheader("提案実績｜デイトレ vs スイング")
-with st.expander("集計条件",expanded=False):
-    st.caption("朝の事前提案に対する仮想取引のみ。過去検証とは別。決済済みのみ勝率・損益に集計。指数は実売買と分離。")
-    st.caption("各方式の初期資金50万円。累積利益率＝純損益合計÷50万円。評価基準30決済以上は暫定で、統計的優位性を保証しません。")
-try:
-    from pathlib import Path
-    ledger=pd.read_csv(Path(__file__).resolve().parent/"data"/"proposal_results.csv")
-    method=st.radio("分析方式",["総合分析","一目均衡表単独"],horizontal=True,key="ledger_method")
-    scope=st.selectbox("実績対象",["個別株合計","イビデン","フジクラ","日経平均（仮想指数）","ゴールド（仮想）"],key="ledger_scope")
-    symbols={"個別株合計":["4062","5803"],"イビデン":["4062"],"フジクラ":["5803"],"日経平均（仮想指数）":["N225"],"ゴールド（仮想）":["GOLD"]}
-    ledger=ledger[ledger.method.eq("total" if method=="総合分析" else "ich") & ledger.symbol.astype(str).isin(symbols[scope])].copy()
-    ledger=ledger.drop_duplicates("proposal_id",keep="last")
-    ledger["net_pnl_jpy"]=pd.to_numeric(ledger.net_pnl_jpy,errors="coerce")
-    ledger["entry_notional_jpy"]=pd.to_numeric(ledger.entry_notional_jpy,errors="coerce")
-    ledger["closed_at"]=pd.to_datetime(ledger.closed_at,errors="coerce",utc=True)
-    stats={}; curves={}
-    for mode,label in [("day","デイトレ"),("swing","スイング")]:
-        z=ledger[ledger["mode"].eq(mode)]
-        v=z[z.status.eq("closed") & z.net_pnl_jpy.notna() & z.closed_at.notna() & z.entry_notional_jpy.gt(0)].sort_values("closed_at")
-        p=v.net_pnl_jpy
-        with st.container(border=True):
-            st.markdown("**"+label+"**")
-            st.caption(f"提案 {len(z)}件 ｜ 保有中 {sum(z.status.eq('open'))}件 ｜ 判定不能 {sum(z.status.eq('unknown'))}件")
-            if v.empty:
-                st.info("決済実績なし：勝率・利益率は未集計")
-                continue
-            rate=float((p>0).mean()); gain=float(p.sum()/500000)
-            eq=500000+p.cumsum(); dd=float((eq/eq.cummax().clip(lower=500000)-1).min())
-            pf=float(p[p>0].sum()/(-p[p<0].sum())) if (p<0).any() else None
-            c1,c2=st.columns(2)
-            c1.metric("勝率",f"{rate:.1%}")
-            c2.metric("累積利益率",f"{gain:+.2%}")
-            st.progress(rate)
-            c1.metric("決済件数",len(v))
-            c2.metric("純損益",f"{p.sum():+,.0f}円")
-            c1.metric("平均取引利益率",f"{(p/v.entry_notional_jpy).mean():+.3%}")
-            c2.metric("最大下落率（決済ベース）",f"{dd:.2%}")
-            c1.metric("PF",f"{pf:.2f}" if pf is not None else "—")
-            c2.metric("平均保有日数",f"{pd.to_numeric(v.holding_days,errors='coerce').mean():.1f}")
-            stats[mode]=(len(v),gain,dd)
-            curves[label]=pd.Series((eq.values/500000-1)*100,index=v.closed_at)
-    if curves:
-        fig=go.Figure()
-        for label,series in curves.items():
-            fig.add_trace(go.Scatter(x=series.index,y=series.values,name=label,mode="lines+markers"))
-        fig.add_hline(y=0,line_color="#888")
-        fig.update_layout(template="plotly_dark",height=260,margin=dict(l=5,r=5,t=25,b=25),legend=dict(orientation="h"),xaxis=dict(fixedrange=True),yaxis=dict(fixedrange=True,ticksuffix="%",side="right"))
-        st.plotly_chart(fig,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
-    if len(stats)<2 or min(v[0] for v in stats.values())<30:
-        st.info("利用価値：判定保留（両方式の決済実績が不足）")
-    else:
-        d,s=stats["day"],stats["swing"]
-        if d[1]>0 and d[1]>s[1] and d[2]>=s[2]:
-            st.write("利用価値：デイトレが暫定優位（利益率・決済ベース下落率）")
-        elif s[1]>0 and s[1]>d[1] and s[2]>=d[2]:
-            st.write("利用価値：スイングが暫定優位（利益率・決済ベース下落率）")
-        else:
-            st.write("利用価値：優劣保留（収益性またはリスクに課題）")
-    st.caption("決済ベースの集計で、含み損・監視負担・資金拘束は別途評価。記録の更新は定期分析によるGitHub保存と公開アプリへの反映が必要です。")
-except Exception as e:
-    st.warning("提案実績を取得できません："+str(e))
-
-st.subheader("今日の売買戦略｜4対象 v3.15")
-st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
-with st.expander("12/7報告・固定検証記録",expanded=False):
-    st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
-    st.markdown("**フジクラ：戻り売り監視**｜2,400円付近で失速確認後、仮想売建2,400円、損切り2,470円、利確2,240円。新規期限12/10。")
-    st.markdown("**日経平均：見送り**｜59,329円割れ・60,738円回復を監視。")
-    st.caption("2026/12/7時点の仮説。現在の注文指示ではありません。")
 @st.cache_data(ttl=60,show_spinner=False)
 def gold_spot_quote():
     import json
@@ -419,13 +350,6 @@ def render_daytrade(sym):
         st.caption("前営業日高安の突破を監視。5分足の一目・MACD・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
     except Exception as e:
         st.warning(f"デイトレ判定保留：{e}")
-strategy_mode=st.radio("取引スタイル",["スイング","デイトレ"],horizontal=True,key="strategy_style")
-if st.button("最新データ再取得（全対象）",key="day_refresh"):
-    daytrade_data.clear()
-    swing_daily.clear()
-    gold_spot_quote.clear()
-    gold_candles.clear()
-st.toggle("日本株・日経平均を1分ごとに自動更新",value=True,key="strategy_autorefresh")
 def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
     swing_now=swing_datetime.now(swing_zone("Asia/Tokyo"))
     with st.container(border=True):
@@ -567,39 +491,125 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
         except Exception as e:
             st.warning(f"判定保留：{e}")
 
-with st.expander("緊急用：欠損した確定終値だけを入力"):
-    st.caption("証券会社の現物市場の確定終値を確認して入力。日付・高安の整合性を検証し、欠損時だけ補完。セッション内の参考分析です。")
-    st.date_input("確定日足の日付",value=(pd.Timestamp.now(tz="Asia/Tokyo")-pd.Timedelta(days=1)).date(),key="emergency_close_date")
-    for cs,cn in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
-        st.number_input(cn+" 確定終値",min_value=0.0,value=0.0,step=0.01,key="emergency_close_"+cs)
-    st.checkbox("日付・銘柄・確定終値を証券会社等で確認した",key="emergency_close_confirm")
-with st.expander("緊急用：確定日足CSVを読み込む（自動取得障害時）"):
-    st.caption("証券会社等から利用可能な未調整日足CSVを用意。列名 Date,Open,High,Low,Close（Volume任意）。80営業日以上。ファイルはセッション内で使用し、GitHubには保存しません。")
-    for csv_sym,csv_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
-        uploaded=st.file_uploader(csv_name+" 日足CSV",type=["csv"],key="emergency_csv_"+csv_sym)
-        st.session_state["emergency_daily_"+csv_sym]=None
-        if uploaded is not None:
-            try:
-                d=pd.read_csv(uploaded)
-                d=d.rename(columns={"日付":"Date","始値":"Open","高値":"High","安値":"Low","終値":"Close","出来高":"Volume"})
-                d["Date"]=pd.to_datetime(d["Date"],errors="raise")
-                for col in ["Open","High","Low","Close"]:
-                    d[col]=pd.to_numeric(d[col].astype(str).str.replace(",","",regex=False),errors="raise")
-                d=normalize_jp_daily(d.set_index("Date"))
-                valid=(d.Low>0)&(d.Low<=d[["Open","Close"]].min(axis=1))&(d.High>=d[["Open","Close"]].max(axis=1))
-                if len(d)<80 or not valid.all(): raise ValueError("80本以上の正常なOHLCが必要")
-                st.session_state["emergency_daily_"+csv_sym]=d
-                st.caption(f"{csv_name}：{len(d)}本、最新 {d.index[-1]:%Y/%m/%d}。提供元・銘柄・確定値は利用者確認。")
-            except Exception as e: st.warning(f"CSV読込不可：{e}")
+page=st.radio("画面を選択",["デイトレ戦略","スイング戦略","自由分析","仮想売買・戦略検証"],horizontal=True,key="dashboard_page")
+if page=="仮想売買・戦略検証":
+    st.caption("事前提案の決済実績・勝率・損益を比較します。過去検証とは区別します。")
+    st.subheader("提案実績｜デイトレ vs スイング")
+    with st.expander("集計条件",expanded=False):
+        st.caption("朝の事前提案に対する仮想取引のみ。過去検証とは別。決済済みのみ勝率・損益に集計。指数は実売買と分離。")
+        st.caption("各方式の初期資金50万円。累積利益率＝純損益合計÷50万円。評価基準30決済以上は暫定で、統計的優位性を保証しません。")
+    try:
+        from pathlib import Path
+        ledger=pd.read_csv(Path(__file__).resolve().parent/"data"/"proposal_results.csv")
+        method=st.radio("分析方式",["総合分析","一目均衡表単独"],horizontal=True,key="ledger_method")
+        scope=st.selectbox("実績対象",["個別株合計","イビデン","フジクラ","日経平均（仮想指数）","ゴールド（仮想）"],key="ledger_scope")
+        symbols={"個別株合計":["4062","5803"],"イビデン":["4062"],"フジクラ":["5803"],"日経平均（仮想指数）":["N225"],"ゴールド（仮想）":["GOLD"]}
+        ledger=ledger[ledger.method.eq("total" if method=="総合分析" else "ich") & ledger.symbol.astype(str).isin(symbols[scope])].copy()
+        ledger=ledger.drop_duplicates("proposal_id",keep="last")
+        ledger["net_pnl_jpy"]=pd.to_numeric(ledger.net_pnl_jpy,errors="coerce")
+        ledger["entry_notional_jpy"]=pd.to_numeric(ledger.entry_notional_jpy,errors="coerce")
+        ledger["closed_at"]=pd.to_datetime(ledger.closed_at,errors="coerce",utc=True)
+        stats={}; curves={}
+        for mode,label in [("day","デイトレ"),("swing","スイング")]:
+            z=ledger[ledger["mode"].eq(mode)]
+            v=z[z.status.eq("closed") & z.net_pnl_jpy.notna() & z.closed_at.notna() & z.entry_notional_jpy.gt(0)].sort_values("closed_at")
+            p=v.net_pnl_jpy
+            with st.container(border=True):
+                st.markdown("**"+label+"**")
+                st.caption(f"提案 {len(z)}件 ｜ 保有中 {sum(z.status.eq('open'))}件 ｜ 判定不能 {sum(z.status.eq('unknown'))}件")
+                if v.empty:
+                    st.info("決済実績なし：勝率・利益率は未集計")
+                    continue
+                rate=float((p>0).mean()); gain=float(p.sum()/500000)
+                eq=500000+p.cumsum(); dd=float((eq/eq.cummax().clip(lower=500000)-1).min())
+                pf=float(p[p>0].sum()/(-p[p<0].sum())) if (p<0).any() else None
+                c1,c2=st.columns(2)
+                c1.metric("勝率",f"{rate:.1%}")
+                c2.metric("累積利益率",f"{gain:+.2%}")
+                st.progress(rate)
+                c1.metric("決済件数",len(v))
+                c2.metric("純損益",f"{p.sum():+,.0f}円")
+                c1.metric("平均取引利益率",f"{(p/v.entry_notional_jpy).mean():+.3%}")
+                c2.metric("最大下落率（決済ベース）",f"{dd:.2%}")
+                c1.metric("PF",f"{pf:.2f}" if pf is not None else "—")
+                c2.metric("平均保有日数",f"{pd.to_numeric(v.holding_days,errors='coerce').mean():.1f}")
+                stats[mode]=(len(v),gain,dd)
+                curves[label]=pd.Series((eq.values/500000-1)*100,index=v.closed_at)
+        if curves:
+            fig=go.Figure()
+            for label,series in curves.items():
+                fig.add_trace(go.Scatter(x=series.index,y=series.values,name=label,mode="lines+markers"))
+            fig.add_hline(y=0,line_color="#888")
+            fig.update_layout(template="plotly_dark",height=260,margin=dict(l=5,r=5,t=25,b=25),legend=dict(orientation="h"),xaxis=dict(fixedrange=True),yaxis=dict(fixedrange=True,ticksuffix="%",side="right"))
+            st.plotly_chart(fig,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+        if len(stats)<2 or min(v[0] for v in stats.values())<30:
+            st.info("利用価値：判定保留（両方式の決済実績が不足）")
+        else:
+            d,s=stats["day"],stats["swing"]
+            if d[1]>0 and d[1]>s[1] and d[2]>=s[2]:
+                st.write("利用価値：デイトレが暫定優位（利益率・決済ベース下落率）")
+            elif s[1]>0 and s[1]>d[1] and s[2]>=d[2]:
+                st.write("利用価値：スイングが暫定優位（利益率・決済ベース下落率）")
+            else:
+                st.write("利用価値：優劣保留（収益性またはリスクに課題）")
+        st.caption("決済ベースの集計で、含み損・監視負担・資金拘束は別途評価。記録の更新は定期分析によるGitHub保存と公開アプリへの反映が必要です。")
+    except Exception as e:
+        st.warning("提案実績を取得できません："+str(e))
 
-@st.fragment(run_every="60s" if st.session_state.strategy_autorefresh else None)
-def refresh_japan_strategy():
-    st.caption("分析画面の最終実行 "+pd.Timestamp.now(tz="Asia/Tokyo").strftime("%Y/%m/%d %H:%M:%S JST")+" ｜ 最新足の日付とは別")
-    for sym,name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
-        render_strategy_symbol(sym,name,st.session_state.strategy_style)
-refresh_japan_strategy()
-render_strategy_symbol("XAUUSD=X","ゴールド（XAUUSD）",strategy_mode)
-st.caption("ゴールドの履歴は配信元のアクセス制限を尊重し、1分ごとの自動再取得対象外。")
+    st.stop()
+if page in ("デイトレ戦略","スイング戦略"):
+    strategy_mode="デイトレ" if page=="デイトレ戦略" else "スイング"
+    st.session_state["strategy_style"]=strategy_mode
+    st.caption("当日完結。5分足の方向・監視価格・損切り候補を確認。" if strategy_mode=="デイトレ" else "数日〜数週間。確定日足の方向・監視価格・損切り候補を確認。")
+    st.subheader("今日の売買戦略｜4対象 v3.15")
+    st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
+    with st.expander("12/7報告・固定検証記録",expanded=False):
+        st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
+        st.markdown("**フジクラ：戻り売り監視**｜2,400円付近で失速確認後、仮想売建2,400円、損切り2,470円、利確2,240円。新規期限12/10。")
+        st.markdown("**日経平均：見送り**｜59,329円割れ・60,738円回復を監視。")
+        st.caption("2026/12/7時点の仮説。現在の注文指示ではありません。")
+    if st.button("最新データ再取得（全対象）",key="day_refresh"):
+        daytrade_data.clear()
+        swing_daily.clear()
+        gold_spot_quote.clear()
+        gold_candles.clear()
+    st.toggle("日本株・日経平均を1分ごとに自動更新",value=True,key="strategy_autorefresh")
+    with st.expander("緊急用：欠損した確定終値だけを入力"):
+        st.caption("証券会社の現物市場の確定終値を確認して入力。日付・高安の整合性を検証し、欠損時だけ補完。セッション内の参考分析です。")
+        st.date_input("確定日足の日付",value=(pd.Timestamp.now(tz="Asia/Tokyo")-pd.Timedelta(days=1)).date(),key="emergency_close_date")
+        for cs,cn in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
+            st.number_input(cn+" 確定終値",min_value=0.0,value=0.0,step=0.01,key="emergency_close_"+cs)
+        st.checkbox("日付・銘柄・確定終値を証券会社等で確認した",key="emergency_close_confirm")
+    with st.expander("緊急用：確定日足CSVを読み込む（自動取得障害時）"):
+        st.caption("証券会社等から利用可能な未調整日足CSVを用意。列名 Date,Open,High,Low,Close（Volume任意）。80営業日以上。ファイルはセッション内で使用し、GitHubには保存しません。")
+        for csv_sym,csv_name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
+            uploaded=st.file_uploader(csv_name+" 日足CSV",type=["csv"],key="emergency_csv_"+csv_sym)
+            st.session_state["emergency_daily_"+csv_sym]=None
+            if uploaded is not None:
+                try:
+                    d=pd.read_csv(uploaded)
+                    d=d.rename(columns={"日付":"Date","始値":"Open","高値":"High","安値":"Low","終値":"Close","出来高":"Volume"})
+                    d["Date"]=pd.to_datetime(d["Date"],errors="raise")
+                    for col in ["Open","High","Low","Close"]:
+                        d[col]=pd.to_numeric(d[col].astype(str).str.replace(",","",regex=False),errors="raise")
+                    d=normalize_jp_daily(d.set_index("Date"))
+                    valid=(d.Low>0)&(d.Low<=d[["Open","Close"]].min(axis=1))&(d.High>=d[["Open","Close"]].max(axis=1))
+                    if len(d)<80 or not valid.all(): raise ValueError("80本以上の正常なOHLCが必要")
+                    st.session_state["emergency_daily_"+csv_sym]=d
+                    st.caption(f"{csv_name}：{len(d)}本、最新 {d.index[-1]:%Y/%m/%d}。提供元・銘柄・確定値は利用者確認。")
+                except Exception as e: st.warning(f"CSV読込不可：{e}")
+
+    @st.fragment(run_every="60s" if st.session_state.strategy_autorefresh else None)
+    def refresh_japan_strategy():
+        st.caption("分析画面の最終実行 "+pd.Timestamp.now(tz="Asia/Tokyo").strftime("%Y/%m/%d %H:%M:%S JST")+" ｜ 最新足の日付とは別")
+        for sym,name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
+            render_strategy_symbol(sym,name,st.session_state.strategy_style)
+    refresh_japan_strategy()
+    render_strategy_symbol("XAUUSD=X","ゴールド（XAUUSD）",strategy_mode)
+    st.caption("ゴールドの履歴は配信元のアクセス制限を尊重し、1分ごとの自動再取得対象外。")
+    st.stop()
+st.subheader("自由分析")
+st.caption("銘柄・時間足を選び、個別に分析します。15分足で方向、5分足で候補、1分足でタイミングを確認する使い方もあります（未検証）。")
 if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=True, key="main_analysis_mode") == "総合分析":
     import streamlit as st
     import pandas as pd
