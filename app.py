@@ -117,7 +117,11 @@ def gold_spot_quote():
     fresh=state.get("status")=="fresh" and 0<=age<=600
     return price,stamp,fresh,state.get("source","不明")
 
-@st.cache_data(ttl=3600,show_spinner=False)
+@st.cache_data(ttl=86400,show_spinner=False,max_entries=128)
+def gold_archive_closed(kind, start):
+    return gold_archive(kind, start)
+
+@st.cache_data(ttl=3600,show_spinner=False,max_entries=128)
 def gold_archive(kind, start):
     import lzma, struct
     from urllib.request import urlopen, Request
@@ -152,7 +156,11 @@ def gold_candles(interval,years=1):
         kind="hour"; rule="1D"; step=pd.Timedelta(days=1)
     rows=[]
     for start in starts:
-        rows.extend(gold_archive(kind,start))
+        # Keep completed archive periods separate from mutable recent data.
+        cutoff=now.normalize()-pd.Timedelta(days=2)
+        end=start+ (pd.Timedelta(days=1) if kind=="minute" else pd.offsets.MonthBegin(1))
+        loader=gold_archive_closed if end<=cutoff else gold_archive
+        rows.extend(loader(kind,start))
     if not rows: raise ValueError("Dukascopy data unavailable")
     d=pd.DataFrame(rows,columns=["Date","Open","High","Low","Close","Volume"]).set_index("Date").sort_index()
     d=d[~d.index.duplicated(keep="last")]
