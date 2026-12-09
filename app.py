@@ -145,7 +145,39 @@ def gold_archive(kind, start):
     return rows
 
 @st.cache_data(ttl=300,show_spinner=False)
+def biquote_candles(interval):
+    import json
+    from urllib.request import urlopen
+    limit, minimum, age, step = (288,80,1200,300) if interval=="5m" else (500,250,345600,86400)
+    now=pd.Timestamp.now(tz="UTC")
+    with urlopen(f"https://biquote.io/api/XAUUSD/ohlc?interval={interval}&limit={limit}",timeout=20) as response:
+        data=json.load(response)
+    if data["symbol"]!="XAUUSD" or data["interval"]!=interval: raise ValueError("biquote symbol/interval mismatch")
+    rows=[]
+    for b in data["bars"]:
+        if b["isOpen"] is not False: continue
+        t=pd.to_datetime(b["openTime"],utc=True)
+        o,h,l,c=[float(b[k]) for k in ("open","high","low","close")]
+        if not (np.isfinite([o,h,l,c]).all() and 0<l<=min(o,c)<=max(o,c)<=h): raise ValueError("biquote invalid OHLC")
+        if pd.isna(t) or t+pd.Timedelta(seconds=step)>now: raise ValueError("biquote invalid closed bar time")
+        rows.append((t,o,h,l,c,0.0))
+    d=pd.DataFrame(rows,columns=["Date","Open","High","Low","Close","Volume"]).set_index("Date").sort_index()
+    if len(d)<minimum or d.index.has_duplicates: raise ValueError("biquote insufficient or duplicate history")
+    if not 0<=(now-d.index[-1]).total_seconds()<=age: raise ValueError("biquote stale history")
+    d.attrs["gold_source"]="biquote MID"
+    return d
+
+@st.cache_data(ttl=300,show_spinner=False)
 def gold_candles(interval,years=1):
+    if years==1:
+        try:
+            return biquote_candles(interval)
+        except Exception:
+            pass
+    return dukascopy_candles(interval,years)
+
+@st.cache_data(ttl=300,show_spinner=False)
+def dukascopy_candles(interval,years=1):
     now=pd.Timestamp.now(tz="UTC")
     if interval=="5m":
         starts=pd.date_range(now.normalize()-pd.Timedelta(days=7),now.normalize(),freq="D")
@@ -168,6 +200,7 @@ def gold_candles(interval,years=1):
     d=d.resample(rule).agg({"Open":"first","High":"max","Low":"min","Close":"last","Volume":"sum"}).dropna()
     d=d[d.index+step<=now]
     if len(d)<80: raise ValueError("Dukascopy history insufficient")
+    d.attrs["gold_source"]="Dukascopy BID"
     return d
 
 def gold_history_test(d,hold,cost):
@@ -305,11 +338,12 @@ def render_daytrade(sym):
         session=dates[-1]
         today=z[dates==session]
         prior=z[dates<session]
-        if len(prior)<80 or len(today)<1: raise ValueError("履歴不足")
+        if len(z)<80 or len(today)<1 or (not gold and len(prior)<80): raise ValueError("履歴不足")
         pdays=(prior.index.tz_convert("America/New_York")+pd.Timedelta(hours=6)).date if gold else prior.index.date
-        prev=prior[pdays==pdays[-1]]
+        prev=prior[pdays==pdays[-1]] if len(prior) else prior
         p=float(today.Close.iloc[-1])
         up=float(prev.High.max()); down=float(prev.Low.min())
+        if gold: st.caption("ローソク足取得元："+z.attrs.get("gold_source","不明"))
         c=z.Close; h=z.High; l=z.Low
         t=(h.rolling(9).max()+l.rolling(9).min())/2
         k=(h.rolling(26).max()+l.rolling(26).min())/2
@@ -337,6 +371,9 @@ def render_daytrade(sym):
         if not fresh: st.warning("場外またはデータ遅延：新規判断保留。過去足の参考表示。")
         recent=today.tail(12)
         levels=[("直近60分高値（最大12本）",float(recent.High.max()),"#22c55e"),("最新足終値",p,"#f5c400"),("直近60分安値（最大12本）",float(recent.Low.min()),"#ef4444"),("前営業日高値",up,"#86b99a"),("前営業日安値",down,"#d9a0a0")]
+        if gold:
+            levels=[v for v in levels if not v[0].startswith("前営業日")]
+            st.caption("前営業日全体の履歴を保証できないため前日高安は非表示。")
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
         strategy_chart(z,levels,True,sym=sym)
         st.caption("前営業日高安の突破を監視。5分足の一目・MACD・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
@@ -363,7 +400,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
                 if not gfresh: st.warning("価格遅延・鮮度未確認：新規判断保留")
             except Exception as e:
                 st.warning(f"XAUS価格取得不可：{type(e).__name__}: {e}｜新規判断保留")
-            st.caption("ローソク足：Dukascopy BID。XAUSとは混合しません。UTC日足。配信・欠損検証前の参考分析。")
+            st.caption("ローソク足：biquote MID優先、Dukascopy BID代替。XAUSとは混合しません。UTC日足。参考分析。")
             with st.expander("価格照合・長期過去検証"):
                 tv=st.number_input("TradingViewの同時刻価格（手入力）",min_value=0.0,value=0.0,step=0.1)
                 if tv>0 and gp is not None and gfresh:
@@ -384,7 +421,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
                             st.metric("平均純収益率",f"{v.mean():+.3%}")
                             st.metric("取引件数",len(v))
                             st.line_chart((eq-1)*100)
-                        st.caption("固定保有・BID参考価格・固定費用。欠損、スプレッド、金利、実注文未検証。")
+                        st.caption("固定保有・取得元 "+d.attrs.get("gold_source","不明")+"・固定費用。欠損、スプレッド、金利、実注文未検証。")
                     except Exception as e: st.warning(f"検証保留：{e}")
         if strategy_mode=="デイトレ":
             render_daytrade(swing_sym)
@@ -393,6 +430,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             manual=False
             try:
                 x=swing_daily(swing_sym).copy()
+                if swing_sym=="XAUUSD=X": st.caption("ローソク足取得元："+x.attrs.get("gold_source","不明"))
             except Exception:
                 x=st.session_state.get("emergency_daily_"+swing_sym)
                 if x is None and swing_sym!="XAUUSD=X":
