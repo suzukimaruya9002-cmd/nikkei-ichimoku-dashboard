@@ -307,6 +307,7 @@ def strategy_chart(x,levels,intraday=False,sym=None):
     chart_key="strategy_"+sym+("_day" if intraday else "_swing")
     options=[12,24,48,78] if intraday else [15,30,60]
     n=st.radio("表示本数",options,index=1,horizontal=True,key=chart_key+"_window_v29")
+    indicator_history=x.Close.astype(float).copy()
     if intraday and sym!="XAUUSD=X":
         x=x[x.index.date==x.index[-1].date()]
     w=x.tail(n)
@@ -323,6 +324,34 @@ def strategy_chart(x,levels,intraday=False,sym=None):
     ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
     f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
     st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
+    # Calculate on full available history, then align to the visible candles.
+    c=indicator_history
+    delta=c.diff()
+    def wilder(v):
+        v=v.dropna()
+        if len(v)<14: return pd.Series(float("nan"),index=c.index)
+        seeded=pd.concat([pd.Series([v.iloc[:14].mean()],index=v.index[13:14]),v.iloc[14:]])
+        return seeded.ewm(alpha=1/14,adjust=False).mean().reindex(c.index)
+    gain=wilder(delta.clip(lower=0))
+    loss=wilder(-delta.clip(upper=0))
+    rsi=(100-100/(1+gain/loss)).mask((gain==0)&(loss==0),50)
+    macd=c.ewm(span=12,adjust=False,min_periods=12).mean()-c.ewm(span=26,adjust=False,min_periods=26).mean()
+    signal=macd.ewm(span=9,adjust=False,min_periods=9).mean()
+    hist=macd-signal
+    for kind in ("RSI","MACD"):
+        p=go.Figure()
+        if kind=="RSI":
+            p.add_scatter(x=labels,y=rsi.reindex(w.index),name="RSI 14",line=dict(color="#c084fc"))
+            for threshold in (30,70): p.add_hline(y=threshold,line_dash="dash",line_color="#888888")
+            p.update_yaxes(range=[0,100],tickvals=[0,30,50,70,100])
+        else:
+            hv=hist.reindex(w.index)
+            p.add_bar(x=labels,y=hv,name="Histogram",marker_color=["#26a69a" if v>=0 else "#ef5350" for v in hv])
+            p.add_scatter(x=labels,y=macd.reindex(w.index),name="MACD",line=dict(color="#38bdf8"))
+            p.add_scatter(x=labels,y=signal.reindex(w.index),name="Signal",line=dict(color="#f59e0b"))
+            p.add_hline(y=0,line_color="#888888")
+        p.update_layout(template="plotly_dark",height=180,margin=dict(l=4,r=8,t=28,b=25),title=dict(text="RSI (14)" if kind=="RSI" else "MACD (12,26,9)",font=dict(size=13)),showlegend=kind=="MACD",legend=dict(orientation="h",y=1.02,x=0),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",xaxis=dict(type="category",categoryorder="array",categoryarray=labels,tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],fixedrange=True),yaxis=dict(side="right",fixedrange=True))
+        st.plotly_chart(p,use_container_width=True,config={"displayModeBar":False,"staticPlot":True},key=chart_key+"_"+kind+"_"+str(n))
     st.caption("表示範囲はローソク足に合わせて自動調整。遠い価格は下に表示。")
     for name,val,col in levels:
         delta=(float(val)/float(w.Close.iloc[-1])-1)*100
