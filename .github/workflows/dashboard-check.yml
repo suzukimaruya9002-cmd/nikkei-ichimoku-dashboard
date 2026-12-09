@@ -167,3 +167,39 @@ jobs:
               assert 0 <= (now-latest).total_seconds() <= age
               print(interval,'closed bars',len(bars),'latest UTC',latest,flush=True)
           PY
+  gold-dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pandas numpy
+      - name: Execute actual dashboard gold functions
+        run: |
+          python - <<'PY'
+          import ast, pandas as pd, numpy as np
+          names={"biquote_candles","gold_candles","dukascopy_candles","gold_archive","gold_archive_closed","swing_daily","daytrade_data","gold_history_test"}
+          tree=ast.parse(open("app.py",encoding="utf-8").read())
+          nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
+          assert {n.name for n in nodes}==names
+          for n in nodes: n.decorator_list=[]
+          exec(compile(ast.Module(body=nodes,type_ignores=[]),"app.py","exec"))
+          for interval,d in [("1d",swing_daily("XAUUSD=X")),("5m",daytrade_data("XAUUSD=X"))]:
+              assert len(d)>=80 and d.index.is_unique
+              assert d.attrs.get("gold_source")=="biquote MID", "Primary feed not used"
+              c,h,l=d.Close,d.High,d.Low
+              t=(h.rolling(9).max()+l.rolling(9).min())/2
+              k=(h.rolling(26).max()+l.rolling(26).min())/2
+              a=((t+k)/2).shift(26)
+              b=((h.rolling(52).max()+l.rolling(52).min())/2).shift(26)
+              m=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean()
+              assert np.isfinite([t.iloc[-1],k.iloc[-1],a.iloc[-1],b.iloc[-1],m.iloc[-1]]).all()
+              now=pd.Timestamp.now(tz="UTC")
+              step=pd.Timedelta(days=1) if interval=="1d" else pd.Timedelta(minutes=5)
+              assert d.index[-1]+step<=now
+              assert now-d.index[-1]<= (pd.Timedelta(days=4) if interval=="1d" else pd.Timedelta(minutes=20))
+              print(interval,"dashboard source",d.attrs["gold_source"],"latest",d.index[-1],"rows",len(d),flush=True)
+              if interval=="1d": print("backtest trades",len(gold_history_test(d,5,0.1)))
+          PY
