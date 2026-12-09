@@ -56,7 +56,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install "yfinance==1.8.0" "pandas==${{ matrix.pandas }}"
+      - run: pip install "yfinance==1.8.0" "pandas==${{ matrix.pandas }}" scipy scikit-learn
       - name: Compare raw history and actual dashboard function
         run: |
           python - <<'PY'
@@ -87,7 +87,7 @@ jobs:
                       q=yf.Ticker(symbol)
                       h=q.history(interval="1d",auto_adjust=False,timeout=20,**opts)
                       valid=h.dropna(subset=["Open","High","Low","Close"])
-                      print(symbol,"variant",opts,"valid required day",expected.date() in valid.index.date,"missing",h[["Open","High","Low","Close"]].isna().sum().to_dict(),flush=True)
+                      print(symbol,"variant",opts,"valid required day",expected.date() in pd.DatetimeIndex(valid.index).date,"missing",h[["Open","High","Low","Close"]].isna().sum().to_dict(),flush=True)
                       md=q.history_metadata
                       stamp=pd.to_datetime(md.get("regularMarketTime"),unit="s",utc=True,errors="coerce")
                       print(symbol,"metadata quote timestamp",stamp,"price present",pd.notna(md.get("regularMarketPrice")),flush=True)
@@ -96,6 +96,8 @@ jobs:
               try:
                   d=swing_daily(symbol)
                   assert len(d)>=80
+                  assert pd.Timestamp(d.index[-1]).date()==expected.date(), "Dashboard latest date mismatch"
+                  assert d.iloc[-1][["Open","High","Low","Close"]].notna().all(), "Dashboard OHLC missing"
                   print(symbol,"dashboard latest",d.index[-1],flush=True)
               except Exception as e:
                   print(symbol,"dashboard FAILED",type(e).__name__,str(e),flush=True)
