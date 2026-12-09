@@ -132,3 +132,38 @@ jobs:
                   failed=True
           if failed: raise SystemExit("Alternative feed unavailable")
           PY
+  biquote-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate independent XAUUSD feed
+        run: |
+          python - <<'PY'
+          import json, urllib.request, datetime as dt, math
+          now=dt.datetime.now(dt.timezone.utc)
+          def get(path):
+              with urllib.request.urlopen('https://biquote.io/api/XAUUSD'+path, timeout=20) as r:
+                  return json.load(r)
+          def stamp(s):
+              return dt.datetime.fromisoformat(s.replace('Z','+00:00'))
+          q=get('?allowStale=false')
+          assert q['symbol']=='XAUUSD' and q['marketState']=='open' and q['stale'] is False
+          assert 0 <= (now-stamp(q['timestamp'])).total_seconds()+10 <= 310
+          assert 0 < float(q['bid']) <= float(q['mid']) <= float(q['ask'])
+          print('quote timestamp',q['timestamp'],'source',q.get('source'),flush=True)
+          for interval,limit,minimum,age in [('1m',300,80,600),('5m',288,80,1200),('15m',192,80,2400),('1d',500,250,345600)]:
+              d=get('/ohlc?interval='+interval+'&limit='+str(limit))
+              assert d['symbol']=='XAUUSD' and d['interval']==interval
+              bars=[b for b in d['bars'] if b['isOpen'] is False]
+              times=[stamp(b['openTime']) for b in bars]
+              assert len(bars)>=minimum and len(set(times))==len(times)
+              for b in bars:
+                  o,h,l,c=[float(b[k]) for k in ('open','high','low','close')]
+                  assert all(math.isfinite(v) for v in (o,h,l,c)) and 0<l<=min(o,c)<=max(o,c)<=h
+              latest=max(times)
+              assert 0 <= (now-latest).total_seconds() <= age
+              print(interval,'closed bars',len(bars),'latest UTC',latest,flush=True)
+          PY
