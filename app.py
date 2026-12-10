@@ -628,6 +628,8 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
         st.cache_data.clear()
     @st.cache_data(ttl=60)
     def load(s,i):
+        if i=="1d" and s in ["4062.T","5803.T","^N225"]:
+            return swing_daily(s).copy()
         p={"1m":"7d","5m":"60d","15m":"60d","1d":"5y","1wk":"5y"}[i]
         d=yf.download(s,period=p,interval=i,auto_adjust=True,progress=False,multi_level_index=False)
         if d.empty: raise ValueError("データなし")
@@ -655,10 +657,11 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
     except Exception as e:
         st.error(str(e)); st.stop()
     # Exclude potentially unfinished final bar from research signals.
-    q=d.iloc[:-1].copy()
+    verified_daily=interval=="1d" and symbol in ["4062.T","5803.T","^N225"]
+    q=d.copy() if verified_daily else d.iloc[:-1].copy()
     if len(q)<80: st.warning("履歴不足"); st.stop()
     last=q.iloc[-1]
-    st.caption(f"最新取得足: {d.index[-1]} / 判定対象: {q.index[-1]}（末尾足を保守的に除外）")
+    st.caption(f"最新取得足: {d.index[-1]} / 判定対象: {q.index[-1]}（確定日足取得経路を使用）" if verified_daily else f"最新取得足: {d.index[-1]} / 判定対象: {q.index[-1]}（末尾足を保守的に除外）")
     a,b,c=st.columns(3)
     a.metric("取得終値（調整後）",f"{d.Close.iloc[-1]:,.2f}")
     b.metric("転換線",f"{last['転換線']:,.2f}")
