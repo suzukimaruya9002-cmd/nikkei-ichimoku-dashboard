@@ -182,6 +182,19 @@ def swing_daily(sym):
     x=pd.concat([hist,recent]).sort_index()
     x=x[~x.index.duplicated(keep="last")]
     x=x[x.index.date<=expected.date()]
+    # The pandas comparison showed that repair=True restores missing index sessions.
+    if sym=="^N225" and (x.empty or x.index[-1].date()<expected.date()):
+        try:
+            repaired=normalize_jp_daily(yf.Ticker(sym).history(period="1mo",interval="1d",auto_adjust=False,repair=True,timeout=20))
+            target=repaired[repaired.index.date==expected.date()]
+            if len(target)==1:
+                row=target.iloc[0]
+                if np.isfinite([row.Open,row.High,row.Low,row.Close]).all() and 0<float(row.Low)<=min(float(row.Open),float(row.Close))<=max(float(row.Open),float(row.Close))<=float(row.High):
+                    x=pd.concat([x,target]).sort_index()
+                    x=x[~x.index.duplicated(keep="last")]
+                    x.attrs["daily_source"]="Yahoo repair=True (same provider; reconstructed values)"
+        except Exception:
+            pass
     # Request the completed session explicitly: multi-day Yahoo responses can omit Close.
     if x.empty or x.index[-1].date()<expected.date():
         start=expected.strftime("%Y-%m-%d")
