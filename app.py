@@ -463,8 +463,22 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
             pts=[(j,v,label) for (j,v,_),label in zip((a,b,c),("A","B","C")) if j>=len(x)-len(w)]
             if pts:
                 f.add_scatter(x=[labels[j-len(x)+len(w)] for j,v,label in pts],y=[v for j,v,label in pts],text=[label for j,v,label in pts],mode="lines+markers+text",textposition="top center",line=dict(color="#fbbf24",width=2),name="N波動候補")
-            # D is a price projection, not a dated forecast.
-            dlabel="D（予想）"
+            # Equal elapsed trading-bar intervals A→B and C→D.
+            dsteps=b[0]-a[0]
+            di=c[0]+dsteps
+            if di<len(x):
+                ddate=x.index[di]
+                dlabel=ddate.strftime("%m/%d")
+                dstatus="経過済み"
+            else:
+                future=pd.bdate_range(start=x.index[-1]+pd.Timedelta(days=1),periods=di-len(x)+1)
+                ddate=future[-1]
+                dlabel=ddate.strftime("%m/%d")
+                dstatus="概算・祝日未補正"
+            chart_dates=labels+([d.strftime("%m/%d") for d in future] if di>=len(x) else [])
+            f.update_xaxes(categoryorder="array",categoryarray=chart_dates)
+            f.add_shape(type="line",xref="x",yref="paper",x0=dlabel,x1=dlabel,y0=0,y1=1,line=dict(color="#fbbf24",dash="dash",width=1.5))
+            f.add_annotation(x=dlabel,y=0,yref="paper",text=f"{ddate:%m/%d}",showarrow=False,yanchor="bottom",font=dict(color="#fbbf24",size=12))
             if c[0]>=len(x)-len(w):
                 f.add_scatter(x=[labels[c[0]-len(x)+len(w)],dlabel],y=[c[1],target],mode="lines+markers+text",text=["",f"D（予想） {target:,.1f}"],textposition="top left",line=dict(color="#fbbf24",width=2,dash="dot"),marker=dict(symbol="diamond-open",size=8),name="N値予想")
             else:
@@ -478,7 +492,7 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
             f.add_hline(y=float(val),line_color=col,line_dash="dash",line_width=1.4)
             visible.append(name)
     ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
-    f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=[labels[j] for j in ticks]+(["D（予想）"] if wave else []),ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks]+(["予想"] if wave else []),tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
+    f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=list(dict.fromkeys([labels[j] for j in ticks]+([dlabel] if wave else []))),ticktext=list(dict.fromkeys([labels[j] for j in ticks]+([dlabel] if wave else []))) if wave else [w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
     st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
     st.caption("表示範囲はローソク足に合わせて自動調整。遠い価格は下に表示。")
     for name,val,col in levels:
@@ -490,7 +504,8 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
         if wave:
             a,b,c,target,direction=wave
             st.write(f"N波動候補：{'上昇' if direction>0 else '下降'} ｜ A {a[1]:,.1f} → B {b[1]:,.1f} → C {c[1]:,.1f} → D（予想） {target:,.1f}{unit}")
-            st.caption("N値＝C＋B−A。左右2本で確定した転換点を使用する暫定抽出法。黄色点線C→Dは価格目標の図示。Dの横位置は到達日を意味しない。目標到達は未確定。")
+            st.caption("N値＝C＋B−A。左右2本で確定した転換点を使用する暫定抽出法。黄色点線C→Dは価格・時間の仮説。目標到達は未確定。");
+            st.caption(f"D予想日：{ddate:%Y/%m/%d}（{dstatus}）。A→BとC→Dの間隔を同じ{dsteps}取引日間隔と仮定。将来日は平日換算で休場日未補正。")
         else: st.caption("有効なN波動候補なし。")
     if not intraday:
         st.markdown("**VWAP・AVWAP（総合分析用）**")
