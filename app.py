@@ -307,8 +307,10 @@ def strategy_chart(x,levels,intraday=False,sym=None):
             p.update_yaxes(range=[0,100],tickvals=[0,30,50,70,100])
         elif kind=="RCI":
             p.add_scatter(x=labels,y=rci.reindex(w.index),name="RCI 9",line=dict(color="#38bdf8"))
-            for threshold in (-80,0,80): p.add_hline(y=threshold,line_dash="dash",line_color="#888888")
-            p.update_yaxes(range=[-100,100],tickvals=[-100,-80,0,80,100])
+            for threshold in (-100,100): p.add_hline(y=threshold,line_dash="solid",line_color="#64748b",line_width=1)
+            for threshold in (-80,80): p.add_hline(y=threshold,line_dash="dash",line_color="#fbbf24",line_width=1.5)
+            p.add_hline(y=0,line_dash="dot",line_color="#94a3b8",line_width=1)
+            p.update_yaxes(range=[-108,108],tickmode="array",tickvals=[-100,-80,0,80,100],ticktext=["−100","−80","0","+80","+100"],tickfont=dict(size=12),showgrid=False,automargin=True)
         else:
             hv=hist.reindex(w.index)
             p.add_bar(x=labels,y=hv,name="Histogram",marker_color=["#26a69a" if v>=0 else "#ef5350" for v in hv])
@@ -316,6 +318,8 @@ def strategy_chart(x,levels,intraday=False,sym=None):
             p.add_scatter(x=labels,y=signal.reindex(w.index),name="Signal",line=dict(color="#f59e0b"))
             p.add_hline(y=0,line_color="#888888")
         p.update_layout(template="plotly_dark",height=180,margin=dict(l=4,r=8,t=28,b=25),title=dict(text="RSI (14)" if kind=="RSI" else "RCI (9)" if kind=="RCI" else "MACD (12,26,9)",font=dict(size=13)),showlegend=kind=="MACD",legend=dict(orientation="h",y=1.02,x=0),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",xaxis=dict(type="category",categoryorder="array",categoryarray=labels,tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],fixedrange=True),yaxis=dict(side="right",fixedrange=True))
+        if kind=="RCI":
+            p.update_layout(height=290,margin=dict(l=4,r=18,t=30,b=30))
         st.plotly_chart(p,use_container_width=True,config={"displayModeBar":False,"staticPlot":True},key=chart_key+"_"+kind+"_"+str(n))
         if kind=="RSI":
             st.markdown("**RSI単独のエントリー候補**")
