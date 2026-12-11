@@ -431,6 +431,11 @@ def regime_panel(x, reference=None, actionable=False):
         a.caption("トレンドが強い" if av>=25 else "トレンドが弱い" if av<20 else "移行帯")
         b.metric("RSI (14)",f"{rv:.1f}")
         b.caption("売られすぎ圏" if rv<=30 else "買われすぎ圏" if rv>=70 else "中間圏")
+        st.markdown("**チャートの読み解き・答え合わせ**")
+        st.write(f"ADX {av:.1f}："+("トレンドが強い水準" if av>=25 else "トレンドが弱い水準" if av<20 else "方向が定まりにくい移行帯")+"。MA20は"+("上向き" if slope>0 else "下向き" if slope<0 else "横ばい")+"、終値はMA20の"+("上" if p>ma.iloc[-1] else "下" if p<ma.iloc[-1] else "同水準")+"。")
+        st.write(f"RSI {rv:.1f}、RCI {rci.iloc[-1]:.1f}：RSIは"+("上昇" if rv>rsi.iloc[-2] else "下降" if rv<rsi.iloc[-2] else "横ばい")+"、RCIは"+("上昇" if rci.iloc[-1]>rci.iloc[-2] else "下降" if rci.iloc[-1]<rci.iloc[-2] else "横ばい")+"。極値だけで反転とは判断しない。")
+        st.write("MACDヒストグラムは"+("前足より上昇" if hist.iloc[-1]>hist.iloc[-2] else "前足より下降" if hist.iloc[-1]<hist.iloc[-2] else "変化なし")+"。ボリンジャーバンド幅は"+("拡大" if expanding else "拡大していない")+"。")
+        st.write("相場判定の根拠："+("直前のバンド収縮と20本高安突破" if breakout_ready else "転換条件が4つ以上成立" if reversal_ready else "ADX・DI・MA傾きが上昇方向で一致" if rising else "ADX・DI・MA傾きが下降方向で一致" if falling else "ADX20未満かつMA傾きが小さい" if flat else "明確な環境条件が成立していない")+"。")
         st.divider()
         st.markdown("**相場別戦略の成立状況**")
         for n in names:
@@ -522,13 +527,6 @@ def render_daytrade(sym):
             fresh=False
             st.caption("NY時間18時を取引日境界とする参考集計。取引所の休日・短縮取引・配信遅延は未確認。")
         if not fresh: st.warning("場外またはデータ遅延：新規判断保留。過去足の参考表示。")
-        regime_panel(z,reference=ref,actionable=fresh)
-        with st.expander("従来の7条件判定（比較用）"):
-            st.caption('追加指標：'+' ｜ '.join(f'{label}：'+('買い' if u else '売り' if v else '中立') for label,u,v in osc))
-            st.caption('旧5条件：買い '+str(sum(bull))+'/5、売り '+str(sum(bear))+'/5')
-            st.write("**"+("買い監視" if nb>=5 and nb>ns else "売り監視" if ns>=5 and ns>nb else "見送り")+"（参考方向）**")
-            st.progress(nb/7,text=f"買い条件 {nb}/7")
-            st.progress(ns/7,text=f"売り条件 {ns}/7")
         recent=today.tail(12)
         levels=[("直近60分高値（最大12本）",float(recent.High.max()),"#22c55e"),("最新足終値",p,"#f5c400"),("直近60分安値（最大12本）",float(recent.Low.min()),"#ef4444"),("前営業日高値",up,"#86b99a"),("前営業日安値",down,"#d9a0a0")]
         if gold:
@@ -536,6 +534,13 @@ def render_daytrade(sym):
             st.caption("前営業日全体の履歴を保証できないため前日高安は非表示。")
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
         strategy_chart(z,levels,True,sym=sym)
+        regime_panel(z,reference=ref,actionable=fresh)
+        with st.expander("従来の7条件判定（比較用）"):
+            st.caption('追加指標：'+' ｜ '.join(f'{label}：'+('買い' if u else '売り' if v else '中立') for label,u,v in osc))
+            st.caption('旧5条件：買い '+str(sum(bull))+'/5、売り '+str(sum(bear))+'/5')
+            st.write("**"+("買い監視" if nb>=5 and nb>ns else "売り監視" if ns>=5 and ns>nb else "見送り")+"（参考方向）**")
+            st.progress(nb/7,text=f"買い条件 {nb}/7")
+            st.progress(ns/7,text=f"売り条件 {ns}/7")
         st.caption("前営業日高安の突破を監視。5分足の一目・MACD・RSI・RCI・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
     except Exception as e:
         st.warning(f"デイトレ判定保留：{e}")
@@ -640,6 +645,9 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             buy=bull and m.iloc[-1]>sig.iloc[-1] and p>c.rolling(20).mean().iloc[-1]
             sell=bear and m.iloc[-1]<sig.iloc[-1] and p<c.rolling(20).mean().iloc[-1]
             st.caption(f"確定日足候補 {x.index[-1]:%Y/%m/%d} ｜ 終値 {p:,.1f}{unit}")
+            up=float(h.tail(5).max()); down=float(l.tail(5).min())
+            levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
+            strategy_chart(x,levels,sym=swing_sym)
             regime_panel(x,actionable=not gold and not manual)
             with st.expander("従来の7条件判定（比較用）"):
                 st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
@@ -666,9 +674,6 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
                     st.caption("買い不足："+("、".join(label for label,u,v in checks if not u) or "なし"))
                     st.caption("売り不足："+("、".join(label for label,u,v in checks if not v) or "なし"))
                 st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は7条件中5以上の暫定監視候補。勝率未検証。RSIは50、RCIは0を方向判定の境界とする。")
-            up=float(h.tail(5).max()); down=float(l.tail(5).min())
-            levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
-            strategy_chart(x,levels,sym=swing_sym)
             with st.expander("従来型の仮想入口・損切り・利確（比較用）"):
                 if buy or sell:
                     entry=up if buy else down
