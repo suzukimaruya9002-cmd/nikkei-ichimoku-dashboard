@@ -459,13 +459,22 @@ def regime_panel(x, reference=None, actionable=False):
             directions=("買い","売り") if score(strategies[(candidate[0],"買い")])==score(strategies[(candidate[0],"売り")]) else (candidate[1],)
             for direction in directions:
                 missing=[n for n,v in strategies[(candidate[0],direction)] if not v]
-                st.write(candidate[0]+"・"+direction+" 不足条件："+("、".join(missing) or "なし"))
+                st.markdown("**"+candidate[0]+"｜"+direction+"**")
+                st.markdown("**不足条件**")
+                for label in missing:
+                    st.markdown("- "+label)
+                if not missing: st.write("なし")
         reasons=[]
         if not chosen: reasons.append("相場環境の適用条件未成立")
         if tied or conflict: reasons.append("方向同点・競合")
         if count<5: reasons.append("全5条件未成立")
         if not actionable: reasons.append("参考分析・新規判断不可")
-        st.write("実際の注文判断："+("保留（"+"、".join(reasons)+"）" if reasons else q[1]+"エントリー候補（注文未実行）"))
+        st.divider()
+        st.markdown("**実際の注文判断**")
+        st.write("保留" if reasons else q[1]+"エントリー候補（注文未実行）")
+        if reasons:
+            st.caption("保留理由")
+            for reason in reasons: st.markdown("- "+reason)
         st.caption("0〜2：見送り／3：準備／4：監視／5：候補。相場環境・データ品質の制約は別途適用。")
         with st.expander("各戦略の買い・売り条件詳細"):
             for (n,direction),items in strategies.items():
