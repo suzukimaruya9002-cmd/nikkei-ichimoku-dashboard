@@ -293,6 +293,11 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
     f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
     st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
+    st.caption("表示範囲はローソク足に合わせて自動調整。遠い価格は下に表示。")
+    for name,val,col in levels:
+        delta=(float(val)/float(w.Close.iloc[-1])-1)*100
+        direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
+        st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
     if between is not None: between()
     # Calculate on full available history, then align to the visible candles.
     c=indicator_history
@@ -356,11 +361,7 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
             st.markdown("🔴 売り：青線が橙線を下抜け。0より上は反転、下は下降継続候補。")
             st.caption("見送り：線が接近し交差を繰り返す場合。")
         st.caption("確定足で判断する参考条件。勝率未検証。")
-    st.caption("表示範囲はローソク足に合わせて自動調整。遠い価格は下に表示。")
-    for name,val,col in levels:
-        delta=(float(val)/float(w.Close.iloc[-1])-1)*100
-        direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
-        st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
+
 def oscillator_series(c):
     d=c.diff()
     def wilder(v):
