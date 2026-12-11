@@ -188,6 +188,20 @@ def swing_daily(sym):
     x=pd.concat([hist,recent]).sort_index()
     x=x[~x.index.duplicated(keep="last")]
     x=x[x.index.date<=expected.date()]
+    # A single-day request can restore the completed index session omitted by longer requests.
+    # Never accept the current intraday session or a row with invalid OHLC.
+    if sym=="^N225" and (x.empty or x.index[-1].date()<expected.date()):
+        try:
+            single=normalize_jp_daily(fetch_history("1d"))
+            target=single[single.index.date==expected.date()]
+            if len(target)==1:
+                row=target.iloc[0]
+                if np.isfinite([row.Open,row.High,row.Low,row.Close]).all() and 0<float(row.Low)<=min(float(row.Open),float(row.Close))<=max(float(row.Open),float(row.Close))<=float(row.High):
+                    x=pd.concat([x,target]).sort_index()
+                    x=x[~x.index.duplicated(keep="last")]
+                    x.attrs["daily_source"]="Yahoo period=1d (completed session date; same provider)"
+        except Exception as exc:
+            acquisition_errors.append("1d normalization: "+type(exc).__name__)
     # The pandas comparison showed that repair=True restores missing index sessions.
     if sym=="^N225" and (x.empty or x.index[-1].date()<expected.date()):
         try:
