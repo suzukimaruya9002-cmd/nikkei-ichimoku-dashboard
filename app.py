@@ -420,6 +420,14 @@ def regime_panel(x, reference=None, actionable=False, details_only=False):
     squeeze=width.shift(1).iloc[-1]<=width.shift(1).rolling(40).quantile(.25).iloc[-1]
     expanding=width.iloc[-1]>width.iloc[-2]
     ref=float(reference) if reference is not None else float(ma.iloc[-1])
+    tenkan=(h.rolling(9).max()+l.rolling(9).min())/2
+    kijun=(h.rolling(26).max()+l.rolling(26).min())/2
+    sa=((tenkan+kijun)/2).shift(26)
+    sb=((h.rolling(52).max()+l.rolling(52).min())/2).shift(26)
+    tv,kv,ca,cb=map(float,[tenkan.iloc[-1],kijun.iloc[-1],sa.iloc[-1],sb.iloc[-1]])
+    ich_valid=all(pd.notna(v) for v in [tv,kv,ca,cb,h.iloc[-27],l.iloc[-27]])
+    ich_buy=[p>max(ca,cb),tv>kv,p>h.iloc[-27]]
+    ich_sell=[p<min(ca,cb),tv<kv,p<l.iloc[-27]]
     strategies={}
     for side in (1,-1):
         buy=side==1
@@ -510,7 +518,22 @@ def regime_panel(x, reference=None, actionable=False, details_only=False):
                 for label in missing:
                     st.markdown("- "+label)
                 if not missing: st.write("なし")
+        st.divider()
+        st.markdown("**一目均衡表との重ね合わせ**")
+        ib=sum(ich_buy); isell=sum(ich_sell)
+        if ich_valid:
+            st.write(f"買い {ib}/3 ｜ 売り {isell}/3")
+            for label,u,v in zip(["雲の上下","転換線と基準線","遅行線と26本前の高安"],ich_buy,ich_sell):
+                st.write(label+"："+("買い" if u else "売り" if v else "中立"))
+            st.write(f"転換線 {tv:,.2f} ｜ 基準線 {kv:,.2f}")
+            st.write(f"雲の上限 {max(ca,cb):,.2f} ｜ 下限 {min(ca,cb):,.2f}")
+            st.caption("遅行線は26本前の高安との比較。雲は現在位置に対応する先行スパン。")
+        else: st.write("一目均衡表：履歴不足")
+        aligned=ich_valid and (ib>isell if q[1]=="買い" else isell>ib)
+        opposed=ich_valid and (isell>ib if q[1]=="買い" else ib>isell)
+        st.write("総合判断："+("方向競合・中立" if tied or conflict else "一目と方向一致" if aligned else "一目と逆方向・注意" if opposed else "一目の方向未確定"))
         reasons=[]
+        if opposed and q[0] in ("トレンド継続","レンジ突破"): reasons.append("一目均衡表と方向不一致")
         if not chosen: reasons.append("相場環境の適用条件未成立")
         if tied or conflict: reasons.append("方向同点・競合")
         if count<5: reasons.append("全5条件未成立")
