@@ -477,7 +477,7 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
                 dstatus="概算・祝日未補正"
             chart_dates=labels+([d.strftime("%m/%d") for d in future] if di>=len(x) else [])
             f.update_xaxes(categoryorder="array",categoryarray=chart_dates)
-            f.add_shape(type="line",xref="x",yref="paper",x0=dlabel,x1=dlabel,y0=0,y1=1,line=dict(color="#fbbf24",dash="dash",width=1.5))
+            f.add_shape(type="line",xref="x",yref="paper",x0=dlabel,x1=dlabel,y0=0,y1=1,line=dict(color="#fbbf24",dash="dash",width=0.7))
             f.add_annotation(x=dlabel,y=0,yref="paper",text=f"{ddate:%m/%d}",showarrow=False,yanchor="bottom",font=dict(color="#fbbf24",size=12))
             if c[0]>=len(x)-len(w):
                 f.add_scatter(x=[labels[c[0]-len(x)+len(w)],dlabel],y=[c[1],target],mode="lines+markers+text",text=["",f"D（予想） {target:,.1f}"],textposition="top left",line=dict(color="#fbbf24",width=2,dash="dot"),marker=dict(symbol="diamond-open",size=8),name="N値予想")
