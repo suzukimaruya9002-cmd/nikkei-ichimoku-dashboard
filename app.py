@@ -271,7 +271,7 @@ def daytrade_data(sym):
     else:
         x.index=x.index.tz_convert("Asia/Tokyo")
     return x[x.index+pd.Timedelta(minutes=5)<=pd.Timestamp.now(tz="Asia/Tokyo")]
-def strategy_chart(x,levels,intraday=False,sym=None):
+def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     unit=" USD/oz" if sym=="XAUUSD=X" else "円"
     chart_key="strategy_"+sym+("_day" if intraday else "_swing")
     options=[12,24,48,78] if intraday else [15,30,60]
@@ -293,6 +293,7 @@ def strategy_chart(x,levels,intraday=False,sym=None):
     ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
     f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
     st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
+    if between is not None: between()
     # Calculate on full available history, then align to the visible candles.
     c=indicator_history
     rsi,rci=oscillator_series(c)
@@ -381,7 +382,7 @@ def oscillator_checks(c):
     rv=float(rsi.iloc[-1]); cv=float(rci.iloc[-1])
     return [(f"RSI(14) {rv:.1f}",rv>50,rv<50),(f"RCI(9) {cv:.1f}",cv>0,cv<0)]
 
-def regime_panel(x, reference=None, actionable=False):
+def regime_panel(x, reference=None, actionable=False, details_only=False):
     c=x.Close.astype(float); h=x.High.astype(float); l=x.Low.astype(float)
     if len(c)<80:
         st.info("相場環境：履歴不足")
@@ -442,6 +443,32 @@ def regime_panel(x, reference=None, actionable=False):
     reversal_ready=any(score(strategies[("トレンド転換",d0)])>=4 for d0 in ("買い","売り"))
     regime="レンジ突破候補" if breakout_ready else "トレンド転換候補" if reversal_ready else "上昇トレンド" if rising else "下降トレンド" if falling else "横ばい" if flat else "移行期・不明"
     chosen={"レンジ突破候補":"レンジ突破","トレンド転換候補":"トレンド転換","上昇トレンド":"トレンド継続","下降トレンド":"トレンド継続","横ばい":"レンジ逆張り"}.get(regime)
+    if details_only:
+        with st.expander("チャートの読み解き・答え合わせ（詳細）"):
+            st.markdown("**チャートの読み解き・答え合わせ**")
+            st.markdown("**RSI：値上がり・値下がりの勢いを見る指標**")
+            st.caption("70以上は買われすぎ、30以下は売られすぎの目安。反転の有無も確認する。")
+            st.write(f"現在 {rv:.1f}："+("買われすぎ圏" if rv>=70 else "売られすぎ圏" if rv<=30 else "中間圏")+"。前足より"+("上昇" if rv>rsi.iloc[-2] else "下降" if rv<rsi.iloc[-2] else "横ばい")+"。")
+            st.markdown("**RCI：価格と時間の順位の相関を見る指標**")
+            st.caption("±80付近からの反転や0の突破に注目。極値への張り付きだけでは反転と判断しない。")
+            st.write(f"現在 {rci.iloc[-1]:.1f}：前足より"+("上昇" if rci.iloc[-1]>rci.iloc[-2] else "下降" if rci.iloc[-1]<rci.iloc[-2] else "横ばい")+"。")
+            st.markdown("**MACD：トレンドの方向と勢いの変化を見る指標**")
+            st.caption("MACD線とシグナル線の交差、0との位置関係、ヒストグラムの変化に注目。")
+            st.write(f"ヒストグラム {hist.iloc[-1]:.3f}：前足より"+("上昇" if hist.iloc[-1]>hist.iloc[-2] else "下降" if hist.iloc[-1]<hist.iloc[-2] else "変化なし")+"。")
+            st.markdown("**ADX：トレンドの強さを見る指標**")
+            st.caption("20未満は弱い、25以上は強い目安。上昇・下降の方向はDIなどで確認する。")
+            st.write(f"現在 {av:.1f}："+("強い水準" if av>=25 else "弱い水準" if av<20 else "移行帯")+"。")
+            st.markdown("**移動平均線：価格の平均的な方向を見る指標**")
+            st.write("MA20は"+("上向き" if slope>0 else "下向き" if slope<0 else "横ばい")+"。終値はMA20の"+("上" if p>ma.iloc[-1] else "下" if p<ma.iloc[-1] else "同水準")+"。")
+            st.markdown("**ボリンジャーバンド：価格のばらつきと変動幅を見る指標**")
+            st.caption("バンドの収縮・拡大、外側から内側への反発に注目。")
+            st.write("バンド幅は前足より"+("拡大" if expanding else "拡大していない")+"。")
+            st.markdown("**ストキャスティクス：直近高安の中での終値の位置を見る指標**")
+            st.caption("20・80の水準や%Kと%Dの交差に注目。")
+            st.write(f"%K {k.iloc[-1]:.1f} / %D {d.iloc[-1]:.1f}。")
+            st.markdown("**相場判定の根拠**")
+            st.write(("直前のバンド収縮と20本高安突破" if breakout_ready else "転換条件が4つ以上成立" if reversal_ready else "ADX・DI・MA傾きが上昇方向で一致" if rising else "ADX・DI・MA傾きが下降方向で一致" if falling else "ADX20未満かつMA傾きが小さい" if flat else "明確な環境条件が成立していない")+"。")
+        return
     with st.container(border=True):
         st.subheader("現在の相場："+regime)
         a,b=st.columns(2)
@@ -499,30 +526,6 @@ def regime_panel(x, reference=None, actionable=False):
                 st.write(n+"・"+direction)
                 for label,v in items: st.write(("✓ " if v else "○ ")+label)
             st.caption(f"RCI(9) {rci.iloc[-1]:.1f} ｜ Stoch %K {k.iloc[-1]:.1f} / %D {d.iloc[-1]:.1f} ｜ BB ±2σ {lower.iloc[-1]:.1f}〜{upper.iloc[-1]:.1f}")
-        with st.expander("チャートの読み解き・答え合わせ（詳細）"):
-            st.markdown("**チャートの読み解き・答え合わせ**")
-            st.markdown("**RSI：値上がり・値下がりの勢いを見る指標**")
-            st.caption("70以上は買われすぎ、30以下は売られすぎの目安。反転の有無も確認する。")
-            st.write(f"現在 {rv:.1f}："+("買われすぎ圏" if rv>=70 else "売られすぎ圏" if rv<=30 else "中間圏")+"。前足より"+("上昇" if rv>rsi.iloc[-2] else "下降" if rv<rsi.iloc[-2] else "横ばい")+"。")
-            st.markdown("**RCI：価格と時間の順位の相関を見る指標**")
-            st.caption("±80付近からの反転や0の突破に注目。極値への張り付きだけでは反転と判断しない。")
-            st.write(f"現在 {rci.iloc[-1]:.1f}：前足より"+("上昇" if rci.iloc[-1]>rci.iloc[-2] else "下降" if rci.iloc[-1]<rci.iloc[-2] else "横ばい")+"。")
-            st.markdown("**MACD：トレンドの方向と勢いの変化を見る指標**")
-            st.caption("MACD線とシグナル線の交差、0との位置関係、ヒストグラムの変化に注目。")
-            st.write(f"ヒストグラム {hist.iloc[-1]:.3f}：前足より"+("上昇" if hist.iloc[-1]>hist.iloc[-2] else "下降" if hist.iloc[-1]<hist.iloc[-2] else "変化なし")+"。")
-            st.markdown("**ADX：トレンドの強さを見る指標**")
-            st.caption("20未満は弱い、25以上は強い目安。上昇・下降の方向はDIなどで確認する。")
-            st.write(f"現在 {av:.1f}："+("強い水準" if av>=25 else "弱い水準" if av<20 else "移行帯")+"。")
-            st.markdown("**移動平均線：価格の平均的な方向を見る指標**")
-            st.write("MA20は"+("上向き" if slope>0 else "下向き" if slope<0 else "横ばい")+"。終値はMA20の"+("上" if p>ma.iloc[-1] else "下" if p<ma.iloc[-1] else "同水準")+"。")
-            st.markdown("**ボリンジャーバンド：価格のばらつきと変動幅を見る指標**")
-            st.caption("バンドの収縮・拡大、外側から内側への反発に注目。")
-            st.write("バンド幅は前足より"+("拡大" if expanding else "拡大していない")+"。")
-            st.markdown("**ストキャスティクス：直近高安の中での終値の位置を見る指標**")
-            st.caption("20・80の水準や%Kと%Dの交差に注目。")
-            st.write(f"%K {k.iloc[-1]:.1f} / %D {d.iloc[-1]:.1f}。")
-            st.markdown("**相場判定の根拠**")
-            st.write(("直前のバンド収縮と20本高安突破" if breakout_ready else "転換条件が4つ以上成立" if reversal_ready else "ADX・DI・MA傾きが上昇方向で一致" if rising else "ADX・DI・MA傾きが下降方向で一致" if falling else "ADX20未満かつMA傾きが小さい" if flat else "明確な環境条件が成立していない")+"。")
         st.caption("確定足ベースの暫定ルール。成立数は勝率ではない。バックテスト未実施。")
 
 def render_daytrade(sym):
@@ -570,8 +573,8 @@ def render_daytrade(sym):
             levels=[v for v in levels if not v[0].startswith("前営業日")]
             st.caption("前営業日全体の履歴を保証できないため前日高安は非表示。")
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
-        strategy_chart(z,levels,True,sym=sym)
-        regime_panel(z,reference=ref,actionable=fresh)
+        strategy_chart(z,levels,True,sym=sym,between=lambda: regime_panel(z,reference=ref,actionable=fresh))
+        regime_panel(z,reference=ref,actionable=fresh,details_only=True)
         with st.expander("従来の7条件判定（比較用）"):
             st.caption('追加指標：'+' ｜ '.join(f'{label}：'+('買い' if u else '売り' if v else '中立') for label,u,v in osc))
             st.caption('旧5条件：買い '+str(sum(bull))+'/5、売り '+str(sum(bear))+'/5')
@@ -684,8 +687,8 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             st.caption(f"確定日足候補 {x.index[-1]:%Y/%m/%d} ｜ 終値 {p:,.1f}{unit}")
             up=float(h.tail(5).max()); down=float(l.tail(5).min())
             levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
-            strategy_chart(x,levels,sym=swing_sym)
-            regime_panel(x,actionable=not gold and not manual)
+            strategy_chart(x,levels,sym=swing_sym,between=lambda: regime_panel(x,actionable=not gold and not manual))
+            regime_panel(x,actionable=not gold and not manual,details_only=True)
             with st.expander("従来の7条件判定（比較用）"):
                 st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
                 checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
