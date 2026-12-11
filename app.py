@@ -168,9 +168,15 @@ def swing_daily(sym):
     now=pd.Timestamp.now(tz="Asia/Tokyo")
     expected=now.normalize() if now.hour>=16 else now.normalize()-pd.Timedelta(days=1)
     while expected.weekday()>=5: expected-=pd.Timedelta(days=1)
-    ticker=yf.Ticker(sym)
-    raw_recent=ticker.history(period="1mo",interval="1d",auto_adjust=False,timeout=20)
-    raw_hist=yf.Ticker(sym).history(period="1y",interval="1d",auto_adjust=False,timeout=20)
+    acquisition_errors=[]
+    def fetch_history(period):
+        try:
+            return yf.Ticker(sym).history(period=period,interval="1d",auto_adjust=False,timeout=20)
+        except Exception as exc:
+            acquisition_errors.append(period+": "+type(exc).__name__)
+            return pd.DataFrame()
+    raw_recent=fetch_history("1mo")
+    raw_hist=fetch_history("1y")
     recent=normalize_jp_daily(raw_recent)
     hist=normalize_jp_daily(raw_hist)
     def raw_status(d):
@@ -229,6 +235,10 @@ def swing_daily(sym):
                 x.attrs["daily_source"]=source
     if x.empty or x.index[-1].date()<expected.date():
         raise ValueError(f"日足未更新：必要日 {expected:%Y/%m/%d}、短期取得日 {recent.index[-1].date() if not recent.empty else 'なし'}、長期取得日 {hist.index[-1].date() if not hist.empty else 'なし'}。元データ短期 {raw_status(raw_recent)} / 長期 {raw_status(raw_hist)} / JST {now:%H:%M:%S}")
+    if acquisition_errors:
+        x.attrs["daily_acquisition_errors"]=" / ".join(acquisition_errors)
+    if len(x)<52:
+        raise ValueError(f"日足履歴不足：{len(x)}本（最低52本必要）。取得例外：{acquisition_errors}")
     return x
 from datetime import datetime as swing_datetime
 from zoneinfo import ZoneInfo as swing_zone
