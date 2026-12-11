@@ -359,6 +359,100 @@ def oscillator_checks(c):
     rv=float(rsi.iloc[-1]); cv=float(rci.iloc[-1])
     return [(f"RSI(14) {rv:.1f}",rv>50,rv<50),(f"RCI(9) {cv:.1f}",cv>0,cv<0)]
 
+def regime_panel(x, reference=None, actionable=False):
+    c=x.Close.astype(float); h=x.High.astype(float); l=x.Low.astype(float)
+    if len(c)<80:
+        st.info("相場環境：履歴不足")
+        return
+    def smooth(v):
+        v=v.dropna()
+        if len(v)<14: return pd.Series(float("nan"),index=c.index)
+        seed=pd.concat([pd.Series([v.iloc[:14].mean()],index=v.index[13:14]),v.iloc[14:]])
+        return seed.ewm(alpha=1/14,adjust=False).mean().reindex(c.index)
+    tr=pd.concat([h-l,(h-c.shift()).abs(),(l-c.shift()).abs()],axis=1).max(axis=1)
+    atr=smooth(tr); up=h.diff(); dn=-l.diff()
+    plus=100*smooth(up.where((up>dn)&(up>0),0))/atr
+    minus=100*smooth(dn.where((dn>up)&(dn>0),0))/atr
+    den=plus+minus
+    adx=smooth((100*(plus-minus).abs()/den).mask(den==0,0))
+    rsi,rci=oscillator_series(c)
+    ma=c.rolling(20).mean(); sd=c.rolling(20).std(ddof=0)
+    upper=ma+2*sd; lower=ma-2*sd
+    width=(upper-lower)/ma
+    span=h.rolling(14).max()-l.rolling(14).min()
+    k=100*(c-l.rolling(14).min())/span
+    d=k.rolling(3).mean()
+    macd=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean()
+    hist=macd-macd.ewm(span=9,adjust=False).mean()
+    p=float(c.iloc[-1]); av=float(adx.iloc[-1]); rv=float(rsi.iloc[-1])
+    if any(pd.isna(v) for v in [av,rv,rci.iloc[-1],k.iloc[-1],d.iloc[-1],atr.iloc[-1]]):
+        st.info("相場環境：指標不足")
+        return
+    slope=(ma.iloc[-1]-ma.iloc[-6])/max(float(atr.iloc[-1]),1e-12)
+    rising=av>=25 and plus.iloc[-1]>minus.iloc[-1] and slope>0
+    falling=av>=25 and minus.iloc[-1]>plus.iloc[-1] and slope<0
+    flat=av<20 and abs(slope)<0.5
+    high=h.shift(1).rolling(20).max().iloc[-1]; low=l.shift(1).rolling(20).min().iloc[-1]
+    squeeze=width.shift(1).iloc[-1]<=width.shift(1).rolling(40).quantile(.25).iloc[-1]
+    expanding=width.iloc[-1]>width.iloc[-2]
+    ref=float(reference) if reference is not None else float(ma.iloc[-1])
+    strategies={}
+    for side in (1,-1):
+        buy=side==1
+        direction="買い" if buy else "売り"
+        trend=rising if buy else falling
+        priortrend=slope<0 if buy else slope>0
+        rturn=rsi.iloc[-1]>rsi.iloc[-2] if buy else rsi.iloc[-1]<rsi.iloc[-2]
+        cturn=rci.iloc[-1]>rci.iloc[-2] if buy else rci.iloc[-1]<rci.iloc[-2]
+        extreme=rci.iloc[-3:-1].min()<=-80 if buy else rci.iloc[-3:-1].max()>=80
+        cross=k.iloc[-1]>d.iloc[-1] and k.iloc[-2]<=d.iloc[-2] if buy else k.iloc[-1]<d.iloc[-1] and k.iloc[-2]>=d.iloc[-2]
+        momentum=hist.iloc[-1]>hist.iloc[-2] if buy else hist.iloc[-1]<hist.iloc[-2]
+        above=p>ref if buy else p<ref
+        breakout=p>high if buy else p<low
+        strategies[("トレンド継続",direction)]=[("方向一致のトレンド",trend),("RSI押し目・戻りから反転",rturn and (40<=rv<=60)),("RCI極値から反転",extreme and cturn),("基準価格回復",above),("MACD改善",momentum)]
+        strategies[("レンジ逆張り",direction)]=[("横ばい環境",flat),("RSI極値から反転",rturn and (rsi.iloc[-3:-1].min()<=30 if buy else rsi.iloc[-3:-1].max()>=70)),("RCI極値から反転",extreme and cturn),("ストキャス交差",cross),("バンドから内側へ反発",c.iloc[-2]<=lower.iloc[-2] and p>lower.iloc[-1] if buy else c.iloc[-2]>=upper.iloc[-2] and p<upper.iloc[-1])]
+        strategies[("トレンド転換",direction)]=[("逆方向のMA傾き",priortrend),("RSI反転",rturn and (rv<50 if buy else rv>50)),("RCI極値から反転",extreme and cturn),("MACD改善",momentum),("直近5本高安突破",p>h.shift(1).rolling(5).max().iloc[-1] if buy else p<l.shift(1).rolling(5).min().iloc[-1])]
+        strategies[("レンジ突破",direction)]=[("直前バンド収縮",squeeze),("20本高安突破",breakout),("バンド拡大",expanding),("ADX上昇",av>adx.iloc[-2]),("MACD改善",momentum)]
+    def score(items): return sum(bool(v) for _,v in items)
+    names=["トレンド継続","レンジ逆張り","トレンド転換","レンジ突破"]
+    best={n:max([(n,"買い"),(n,"売り")],key=lambda q:score(strategies[q])) for n in names}
+    breakout_ready=any(all(bool(v) for _,v in strategies[("レンジ突破",d0)][:2]) for d0 in ("買い","売り"))
+    reversal_ready=any(score(strategies[("トレンド転換",d0)])>=4 for d0 in ("買い","売り"))
+    regime="レンジ突破候補" if breakout_ready else "トレンド転換候補" if reversal_ready else "上昇トレンド" if rising else "下降トレンド" if falling else "横ばい" if flat else "移行期・不明"
+    chosen={"レンジ突破候補":"レンジ突破","トレンド転換候補":"トレンド転換","上昇トレンド":"トレンド継続","下降トレンド":"トレンド継続","横ばい":"レンジ逆張り"}.get(regime)
+    with st.container(border=True):
+        st.subheader("現在の相場："+regime)
+        a,b=st.columns(2)
+        a.metric("ADX (14)",f"{av:.1f}")
+        a.caption("トレンドが強い" if av>=25 else "トレンドが弱い" if av<20 else "移行帯")
+        b.metric("RSI (14)",f"{rv:.1f}")
+        b.caption("売られすぎ圏" if rv<=30 else "買われすぎ圏" if rv>=70 else "中間圏")
+        st.divider()
+        st.markdown("**相場別戦略の成立状況**")
+        for n in names:
+            q=best[n]; count=score(strategies[q])
+            st.markdown(f"**{n}（{q[1]}）**　{count}/5")
+            color="#22c55e" if q[1]=="買い" else "#ef4444"
+            blocks="".join(f'<span style="flex:1;height:9px;border-radius:5px;background:{color if j<count else "#34343c"}"></span>' for j in range(5))
+            st.markdown(f'<div style="display:flex;gap:4px;margin-bottom:10px">{blocks}</div>',unsafe_allow_html=True)
+        st.divider()
+        st.markdown("**適用戦略："+(chosen or "見送り")+"**")
+        if chosen:
+            q=best[chosen]
+            if regime in ("上昇トレンド","下降トレンド"): q=(chosen,"買い" if rising else "売り")
+            items=strategies[q]; count=score(items)
+            tied=score(strategies[(chosen,"買い")])==score(strategies[(chosen,"売り")])
+            decision="見送り（方向同点）" if tied else q[1]+"監視" if count==5 else q[1]+"準備" if count>=3 else "見送り"
+            st.markdown("**"+decision+"**")
+            st.write("不足条件："+("、".join(n for n,v in items if not v) or "なし"))
+        if not actionable: st.caption("参考分析：新規判断保留")
+        with st.expander("各戦略の買い・売り条件詳細"):
+            for (n,direction),items in strategies.items():
+                st.write(n+"・"+direction)
+                for label,v in items: st.write(("✓ " if v else "○ ")+label)
+            st.caption(f"RCI(9) {rci.iloc[-1]:.1f} ｜ Stoch %K {k.iloc[-1]:.1f} / %D {d.iloc[-1]:.1f} ｜ BB ±2σ {lower.iloc[-1]:.1f}〜{upper.iloc[-1]:.1f}")
+        st.caption("確定足ベースの暫定ルール。成立数は勝率ではない。バックテスト未実施。")
+
 def render_daytrade(sym):
     try:
         z=daytrade_data(sym)
@@ -409,6 +503,7 @@ def render_daytrade(sym):
             levels=[v for v in levels if not v[0].startswith("前営業日")]
             st.caption("前営業日全体の履歴を保証できないため前日高安は非表示。")
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
+        regime_panel(z,reference=ref,actionable=fresh)
         strategy_chart(z,levels,True,sym=sym)
         st.caption("前営業日高安の突破を監視。5分足の一目・MACD・RSI・RCI・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
     except Exception as e:
@@ -540,6 +635,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は7条件中5以上の暫定監視候補。勝率未検証。RSIは50、RCIは0を方向判定の境界とする。")
             up=float(h.tail(5).max()); down=float(l.tail(5).min())
             levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
+            regime_panel(x,actionable=not gold and not manual)
             strategy_chart(x,levels,sym=swing_sym)
             if buy or sell:
                 entry=up if buy else down
