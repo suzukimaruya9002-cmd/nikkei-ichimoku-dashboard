@@ -207,14 +207,15 @@ def swing_daily(sym):
         try:
             repaired=normalize_jp_daily(yf.Ticker(sym).history(period="1mo",interval="1d",auto_adjust=False,repair=True,timeout=20))
             target=repaired[repaired.index.date==expected.date()]
+            acquisition_errors.append(f"repair target rows={len(target)}, normalized latest={repaired.index[-1] if not repaired.empty else None}")
             if len(target)==1:
                 row=target.iloc[0]
                 if np.isfinite([row.Open,row.High,row.Low,row.Close]).all() and 0<float(row.Low)<=min(float(row.Open),float(row.Close))<=max(float(row.Open),float(row.Close))<=float(row.High):
                     x=pd.concat([x,target]).sort_index()
                     x=x[~x.index.duplicated(keep="last")]
                     x.attrs["daily_source"]="Yahoo repair=True (same provider; reconstructed values)"
-        except Exception:
-            pass
+        except Exception as exc:
+            acquisition_errors.append("repair normalization: "+type(exc).__name__+": "+str(exc)[:160])
     # Request the completed session explicitly: multi-day Yahoo responses can omit Close.
     if x.empty or x.index[-1].date()<expected.date():
         start=expected.strftime("%Y-%m-%d")
@@ -248,7 +249,7 @@ def swing_daily(sym):
                 x=x[~x.index.duplicated(keep="last")]
                 x.attrs["daily_source"]=source
     if x.empty or x.index[-1].date()<expected.date():
-        raise ValueError(f"日足未更新：必要日 {expected:%Y/%m/%d}、短期取得日 {recent.index[-1].date() if not recent.empty else 'なし'}、長期取得日 {hist.index[-1].date() if not hist.empty else 'なし'}。元データ短期 {raw_status(raw_recent)} / 長期 {raw_status(raw_hist)} / JST {now:%H:%M:%S}")
+        raise ValueError(f"日足未更新：必要日 {expected:%Y/%m/%d}、短期取得日 {recent.index[-1].date() if not recent.empty else 'なし'}、長期取得日 {hist.index[-1].date() if not hist.empty else 'なし'}。元データ短期 {raw_status(raw_recent)} / 長期 {raw_status(raw_hist)} / JST {now:%H:%M:%S} / 補完診断 {acquisition_errors}")
     if acquisition_errors:
         x.attrs["daily_acquisition_errors"]=" / ".join(acquisition_errors)
     if len(x)<52:
