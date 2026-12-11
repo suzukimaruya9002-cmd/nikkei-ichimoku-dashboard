@@ -435,21 +435,38 @@ def regime_panel(x, reference=None, actionable=False):
         st.markdown("**相場別戦略の成立状況**")
         for n in names:
             q=best[n]; count=score(strategies[q])
-            st.markdown(f"**{n}（{q[1]}）**　{count}/5")
-            color="#22c55e" if q[1]=="買い" else "#ef4444"
+            tied=score(strategies[(n,"買い")])==score(strategies[(n,"売り")])
+            direction="中立" if tied else q[1]
+            st.markdown(f"**{n}（{direction}）**　{count}/5")
+            color="#94a3b8" if tied else "#22c55e" if q[1]=="買い" else "#ef4444"
             blocks="".join(f'<span style="flex:1;height:9px;border-radius:5px;background:{color if j<count else "#34343c"}"></span>' for j in range(5))
             st.markdown(f'<div style="display:flex;gap:4px;margin-bottom:10px">{blocks}</div>',unsafe_allow_html=True)
         st.divider()
-        st.markdown("**適用戦略："+(chosen or "見送り")+"**")
-        if chosen:
-            q=best[chosen]
-            if regime in ("上昇トレンド","下降トレンド"): q=(chosen,"買い" if rising else "売り")
-            items=strategies[q]; count=score(items)
-            tied=score(strategies[(chosen,"買い")])==score(strategies[(chosen,"売り")])
-            decision="見送り（方向同点）" if tied else q[1]+"監視" if count==5 else q[1]+"準備" if count>=3 else "見送り"
-            st.markdown("**"+decision+"**")
-            st.write("不足条件："+("、".join(n for n,v in items if not v) or "なし"))
-        if not actionable: st.caption("参考分析：新規判断保留")
+        st.markdown("**適用戦略："+(chosen or "未確定")+"**")
+        peak=max(score(strategies[q]) for q in best.values())
+        candidates=[q for q in best.values() if score(strategies[q])==peak]
+        q=best[chosen] if chosen else candidates[0]
+        if regime in ("上昇トレンド","下降トレンド"): q=(chosen,"買い" if rising else "売り")
+        items=strategies[q]; count=score(items)
+        tied=score(strategies[(q[0],"買い")])==score(strategies[(q[0],"売り")])
+        conflict=not chosen and len({v[1] for v in candidates})>1
+        if not chosen:
+            st.write("最有力戦略："+ "、".join(v[0] for v in candidates))
+        decision="中立（方向同点・競合）" if tied or conflict else "見送り" if count<3 else q[1]+"準備" if count==3 else q[1]+"監視" if count==4 else q[1]+"エントリー候補"
+        st.markdown("**"+decision+"**")
+        st.write("条件成立："+str(count)+"/5")
+        for candidate in ([q] if chosen else candidates):
+            directions=("買い","売り") if score(strategies[(candidate[0],"買い")])==score(strategies[(candidate[0],"売り")]) else (candidate[1],)
+            for direction in directions:
+                missing=[n for n,v in strategies[(candidate[0],direction)] if not v]
+                st.write(candidate[0]+"・"+direction+" 不足条件："+("、".join(missing) or "なし"))
+        reasons=[]
+        if not chosen: reasons.append("相場環境の適用条件未成立")
+        if tied or conflict: reasons.append("方向同点・競合")
+        if count<5: reasons.append("全5条件未成立")
+        if not actionable: reasons.append("参考分析・新規判断不可")
+        st.write("実際の注文判断："+("保留（"+"、".join(reasons)+"）" if reasons else q[1]+"エントリー候補（注文未実行）"))
+        st.caption("0〜2：見送り／3：準備／4：監視／5：候補。相場環境・データ品質の制約は別途適用。")
         with st.expander("各戦略の買い・売り条件詳細"):
             for (n,direction),items in strategies.items():
                 st.write(n+"・"+direction)
