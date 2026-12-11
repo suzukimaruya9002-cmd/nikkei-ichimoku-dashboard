@@ -290,42 +290,43 @@ def strategy_chart(x,levels,intraday=False,sym=None):
         if bottom<=float(val)<=top:
             f.add_hline(y=float(val),line_color=col,line_dash="dash",line_width=1.4)
             visible.append(name)
-    ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(7)))
+    ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
     f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
     st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
     # Calculate on full available history, then align to the visible candles.
     c=indicator_history
-    delta=c.diff()
-    def wilder(v):
-        v=v.dropna()
-        if len(v)<14: return pd.Series(float("nan"),index=c.index)
-        seeded=pd.concat([pd.Series([v.iloc[:14].mean()],index=v.index[13:14]),v.iloc[14:]])
-        return seeded.ewm(alpha=1/14,adjust=False).mean().reindex(c.index)
-    gain=wilder(delta.clip(lower=0))
-    loss=wilder(-delta.clip(upper=0))
-    rsi=(100-100/(1+gain/loss)).mask((gain==0)&(loss==0),50)
+    rsi,rci=oscillator_series(c)
     macd=c.ewm(span=12,adjust=False,min_periods=12).mean()-c.ewm(span=26,adjust=False,min_periods=26).mean()
     signal=macd.ewm(span=9,adjust=False,min_periods=9).mean()
     hist=macd-signal
-    for kind in ("RSI","MACD"):
+    for kind in ("RSI","MACD","RCI"):
         p=go.Figure()
         if kind=="RSI":
             p.add_scatter(x=labels,y=rsi.reindex(w.index),name="RSI 14",line=dict(color="#c084fc"))
             for threshold in (30,70): p.add_hline(y=threshold,line_dash="dash",line_color="#888888")
             p.update_yaxes(range=[0,100],tickvals=[0,30,50,70,100])
+        elif kind=="RCI":
+            p.add_scatter(x=labels,y=rci.reindex(w.index),name="RCI 9",line=dict(color="#38bdf8"))
+            for threshold in (-80,0,80): p.add_hline(y=threshold,line_dash="dash",line_color="#888888")
+            p.update_yaxes(range=[-100,100],tickvals=[-100,-80,0,80,100])
         else:
             hv=hist.reindex(w.index)
             p.add_bar(x=labels,y=hv,name="Histogram",marker_color=["#26a69a" if v>=0 else "#ef5350" for v in hv])
             p.add_scatter(x=labels,y=macd.reindex(w.index),name="MACD",line=dict(color="#38bdf8"))
             p.add_scatter(x=labels,y=signal.reindex(w.index),name="Signal",line=dict(color="#f59e0b"))
             p.add_hline(y=0,line_color="#888888")
-        p.update_layout(template="plotly_dark",height=180,margin=dict(l=4,r=8,t=28,b=25),title=dict(text="RSI (14)" if kind=="RSI" else "MACD (12,26,9)",font=dict(size=13)),showlegend=kind=="MACD",legend=dict(orientation="h",y=1.02,x=0),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",xaxis=dict(type="category",categoryorder="array",categoryarray=labels,tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],fixedrange=True),yaxis=dict(side="right",fixedrange=True))
+        p.update_layout(template="plotly_dark",height=180,margin=dict(l=4,r=8,t=28,b=25),title=dict(text="RSI (14)" if kind=="RSI" else "RCI (9)" if kind=="RCI" else "MACD (12,26,9)",font=dict(size=13)),showlegend=kind=="MACD",legend=dict(orientation="h",y=1.02,x=0),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",xaxis=dict(type="category",categoryorder="array",categoryarray=labels,tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],fixedrange=True),yaxis=dict(side="right",fixedrange=True))
         st.plotly_chart(p,use_container_width=True,config={"displayModeBar":False,"staticPlot":True},key=chart_key+"_"+kind+"_"+str(n))
         if kind=="RSI":
             st.markdown("**RSI単独のエントリー候補**")
             st.markdown("🟢 買い：30を下から上抜け（反転）、または50を上抜け（上昇の勢い）。")
             st.markdown("🔴 売り：70を上から下抜け（反転）、または50を下抜け（下降の勢い）。")
             st.caption("見送り：30以下で下落中、70以上で上昇中、50付近で方向不明。")
+        elif kind=="RCI":
+            st.markdown("**RCI単独のエントリー候補**")
+            st.markdown("🟢 買い：−80以下から上向きに反転、または0を上抜け。")
+            st.markdown("🔴 売り：+80以上から下向きに反転、または0を下抜け。")
+            st.caption("極端な水準だけでは逆張りしない。方向判定は0を境界とする。")
         else:
             st.markdown("**MACD単独のエントリー候補**")
             st.markdown("🟢 買い：青線が橙線を上抜け。0より下は反転、上は上昇継続候補。")
@@ -337,15 +338,24 @@ def strategy_chart(x,levels,intraday=False,sym=None):
         delta=(float(val)/float(w.Close.iloc[-1])-1)*100
         direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
         st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
-def oscillator_checks(c):
+def oscillator_series(c):
     d=c.diff()
-    gain=d.clip(lower=0).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
-    loss=(-d.clip(upper=0)).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
+    def wilder(v):
+        v=v.dropna()
+        if len(v)<14: return pd.Series(float("nan"),index=c.index)
+        seeded=pd.concat([pd.Series([v.iloc[:14].mean()],index=v.index[13:14]),v.iloc[14:]])
+        return seeded.ewm(alpha=1/14,adjust=False).mean().reindex(c.index)
+    gain=wilder(d.clip(lower=0))
+    loss=wilder(-d.clip(upper=0))
     rsi=(100-100/(1+gain/loss)).mask((gain==0)&(loss==0),50)
     def rank_corr(v):
         ranks=pd.Series(v).rank()
         return ranks.corr(pd.Series(range(len(v))))*100 if ranks.nunique()>1 else 0.0
     rci=c.rolling(9).apply(rank_corr,raw=True)
+    return rsi,rci
+
+def oscillator_checks(c):
+    rsi,rci=oscillator_series(c)
     rv=float(rsi.iloc[-1]); cv=float(rci.iloc[-1])
     return [(f"RSI(14) {rv:.1f}",rv>50,rv<50),(f"RCI(9) {cv:.1f}",cv>0,cv<0)]
 
@@ -400,7 +410,7 @@ def render_daytrade(sym):
             st.caption("前営業日全体の履歴を保証できないため前日高安は非表示。")
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
         strategy_chart(z,levels,True,sym=sym)
-        st.caption("前営業日高安の突破を監視。5分足の一目・MACD・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
+        st.caption("前営業日高安の突破を監視。5分足の一目・MACD・RSI・RCI・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
     except Exception as e:
         st.warning(f"デイトレ判定保留：{e}")
 def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
@@ -518,7 +528,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             cells="".join(f'<div style="flex:1;text-align:center;min-width:0"><div style="height:12px;background:{col};border-radius:3px;opacity:{1 if j==level else .42};outline:{ "2px solid white" if j==level else "none"}"></div><div style="font-size:13px;height:18px">{ "▲" if j==level else "&nbsp;"}</div></div>' for j,col in enumerate(colors))
             st.markdown(f'<div style="font-size:20px;font-weight:700;color:{colors[level]}">{names[level]}</div><div style="display:flex;gap:4px;margin-top:10px">{cells}</div><div style="display:flex;justify-content:space-between;font-size:12px"><span>売り</span><span>中立</span><span>買い</span></div>',unsafe_allow_html=True)
             for label,count,col in [("買い条件",nb,"#22c55e"),("売り条件",ns,"#ef4444")]:
-                blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(5))
+                blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(len(checks)))
                 st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/7</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
             if gold: st.caption("金スポットの確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
             st.markdown("**"+("参考判断：" if gold or manual else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
