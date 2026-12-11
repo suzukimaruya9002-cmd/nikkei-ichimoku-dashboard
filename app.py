@@ -983,7 +983,49 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
         except Exception as e:
             st.warning(f"判定保留：{e}")
 
-page=st.radio("画面を選択",["デイトレ戦略","スイング戦略","自由分析","仮想売買・戦略検証"],horizontal=True,key="dashboard_page")
+page=st.radio("画面を選択",["デイトレ戦略","スイング戦略","自由分析","仮想売買・戦略検証","セクターモメンタム"],horizontal=True,key="dashboard_page")
+if page=="セクターモメンタム":
+    st.header("セクターモメンタム")
+    st.caption("日米セクター・投資テーマの強さと順位変化。自動分析の保存結果を表示する専用画面。")
+    market=st.radio("市場",["日本","米国"],horizontal=True,key="momentum_market")
+    scope=st.radio("分類",["公式業種","投資テーマ"],horizontal=True,key="momentum_scope")
+    from pathlib import Path
+    try:
+        m=pd.read_csv(Path(__file__).resolve().parent/"data"/"sector_momentum.csv")
+        required=["as_of","market","scope","sector","score","coverage","phase","return_5d","return_20d","relative_strength","source"]
+        if not set(required).issubset(m.columns): raise ValueError("必要列が不足")
+        m=m[m.market.eq(market)&m.scope.eq(scope)].copy()
+        m["as_of"]=pd.to_datetime(m.as_of,utc=True,errors="coerce")
+        m=m.dropna(subset=["as_of"])
+        if m.empty:
+            st.info("この分類の分析結果はまだ保存されていません。")
+        else:
+            times=sorted(m.as_of.unique(),reverse=True)
+            z=m[m.as_of.eq(times[0])].copy()
+            z["score"]=pd.to_numeric(z.score,errors="coerce")
+            z["coverage"]=pd.to_numeric(z.coverage,errors="coerce")
+            z=z[z.score.between(0,100)&z.coverage.between(0,100)].sort_values("score",ascending=False)
+            st.caption("取得基準時刻："+pd.Timestamp(times[0]).tz_convert("Asia/Tokyo").strftime("%Y/%m/%d %H:%M JST")+"｜過去の保存結果。リアルタイムではありません。")
+            if z.empty: st.info("有効なスコアなし")
+            for complete,label in [(True,"完全スコア"),(False,"暫定スコア（欠測あり）")]:
+                q=z[z.coverage.eq(100) if complete else z.coverage.lt(100)]
+                if q.empty: continue
+                st.subheader(label)
+                for rank,(_,v) in enumerate(q.head(10).iterrows(),1):
+                    st.markdown(f"**{rank}位 {v.sector} ｜ {v.score:.1f}点**")
+                    st.progress(float(v.score)/100)
+                    st.caption(f"{v.phase} ｜ 5日 {v.return_5d} ｜ 20日 {v.return_20d} ｜ 相対強度 {v.relative_strength} ｜ 網羅率 {v.coverage:.0f}%")
+                    st.caption(f"出典: {v.source}")
+            st.dataframe(z,hide_index=True,use_container_width=True)
+    except FileNotFoundError:
+        st.info("自動分析の保存データがまだ連携されていません。架空のランキングは表示しません。")
+    except Exception as e:
+        st.warning(f"保存結果の読込保留: {e}")
+    with st.expander("評価方法・分析予定"):
+        st.write("5日騰落率20点、20日騰落率20点、相対強度20点、売買代金増加20点、上昇銘柄比率10点、加速10点（暫定）。")
+        st.write("初動・加速・成熟・失速を分類。朝6時・昼12時・夕18時の自動分析とのデータ連携が必要です。")
+        st.caption("売買代金の増加は純資金流入を意味しません。配点の有効性は未検証。")
+    st.stop()
 if page=="仮想売買・戦略検証":
     st.caption("事前提案の決済実績・勝率・損益を比較します。過去検証とは区別します。")
     st.subheader("提案実績｜デイトレ vs スイング")
