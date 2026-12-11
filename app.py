@@ -322,16 +322,34 @@ def strategy_chart(x,levels,intraday=False,sym=None):
             p.update_layout(height=290,margin=dict(l=4,r=18,t=30,b=30))
         st.plotly_chart(p,use_container_width=True,config={"displayModeBar":False,"staticPlot":True},key=chart_key+"_"+kind+"_"+str(n))
         if kind=="RSI":
+            st.markdown("**RSI：値上がり・値下がりの勢いを見る指標**")
+            v=rsi.reindex(w.index).iloc[-1]; prev=rsi.reindex(w.index).iloc[-2] if len(w)>1 else float("nan")
+            if pd.notna(v) and pd.notna(prev):
+                st.write(f"現在のRSI：{v:.1f}（前足 {prev:.1f}）")
+                st.write(("売られすぎ圏" if v<=30 else "買われすぎ圏" if v>=70 else "中間圏")+"。勢いは"+("上向き" if v>prev else "下向き" if v<prev else "横ばい")+"。")
+            else: st.caption("現在値の判定に必要な履歴が不足。")
             st.markdown("**RSI単独のエントリー候補**")
             st.markdown("🟢 買い：30を下から上抜け（反転）、または50を上抜け（上昇の勢い）。")
             st.markdown("🔴 売り：70を上から下抜け（反転）、または50を下抜け（下降の勢い）。")
             st.caption("見送り：30以下で下落中、70以上で上昇中、50付近で方向不明。")
         elif kind=="RCI":
+            st.markdown("**RCI：価格と時間の順位の相関を見る指標**")
+            v=rci.reindex(w.index).iloc[-1]; prev=rci.reindex(w.index).iloc[-2] if len(w)>1 else float("nan")
+            if pd.notna(v) and pd.notna(prev):
+                st.write(f"現在のRCI：{v:.1f}（前足 {prev:.1f}）")
+                st.write(("高値圏" if v>=80 else "安値圏" if v<=-80 else "中間圏")+"。前足より"+("上昇" if v>prev else "下降" if v<prev else "横ばい")+"。")
+            else: st.caption("現在値の判定に必要な履歴が不足。")
             st.markdown("**RCI単独のエントリー候補**")
             st.markdown("🟢 買い：−80以下から上向きに反転、または0を上抜け。")
             st.markdown("🔴 売り：+80以上から下向きに反転、または0を下抜け。")
             st.caption("極端な水準だけでは逆張りしない。方向判定は0を境界とする。")
         else:
+            st.markdown("**MACD：トレンドの方向と勢いの変化を見る指標**")
+            m=macd.reindex(w.index).iloc[-1]; v=hist.reindex(w.index).iloc[-1]; prev=hist.reindex(w.index).iloc[-2] if len(w)>1 else float("nan")
+            if pd.notna(m) and pd.notna(v) and pd.notna(prev):
+                st.write(f"現在のMACD：{m:.2f}／ヒストグラム：{v:.2f}")
+                st.write("青線は橙線の"+("上" if v>0 else "下" if v<0 else "同水準")+"。ヒストグラムは前足より"+("上昇" if v>prev else "下降" if v<prev else "横ばい")+"。")
+            else: st.caption("現在値の判定に必要な履歴が不足。")
             st.markdown("**MACD単独のエントリー候補**")
             st.markdown("🟢 買い：青線が橙線を上抜け。0より下は反転、上は上昇継続候補。")
             st.markdown("🔴 売り：青線が橙線を下抜け。0より上は反転、下は下降継続候補。")
