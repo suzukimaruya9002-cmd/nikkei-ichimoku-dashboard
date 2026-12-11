@@ -287,6 +287,58 @@ def confirmed_n_wave(x):
     if not (0<direction*(c[1]-a[1])<direction*(b[1]-a[1])): return None
     return a,b,c,c[1]+b[1]-a[1],direction
 
+def time_price_panel(x, unit):
+    """Independent, unvalidated daily time/price scenario; confirmed pivots only."""
+    st.markdown("**時間・価格による転換判定（一目・日足）**")
+    h=x.High.to_numpy(); l=x.Low.to_numpy(); piv=[]
+    for i in range(2,len(x)-2):
+        hi=h[i]>max(h[i-2:i]) and h[i]>max(h[i+1:i+3])
+        lo=l[i]<min(l[i-2:i]) and l[i]<min(l[i+1:i+3])
+        if hi!=lo: piv.append((i,float(h[i] if hi else l[i]),1 if hi else -1))
+    highs=[p for p in piv if p[2]==1]; lows=[p for p in piv if p[2]==-1]
+    if not highs or not lows:
+        st.info("確定高安不足：期限判定保留")
+        return
+    peak=highs[-1]; trough=lows[-1]; up=peak[1]; down=trough[1]
+    if up<=down:
+        st.info("高安の順序・価格不整合：判定保留")
+        return
+    basic=[9,17,26,33,42,65,76,97,129,172,226]
+    candidates=[]
+    for i,v,k in (peak,trough):
+        elapsed=len(x)-i
+        for n in basic:
+            if n>elapsed:
+                candidates.append((n-elapsed,i,n,k))
+                break
+    if not candidates:
+        st.info("次の基本数値候補なし")
+        return
+    remaining,i,n,k=min(candidates)
+    p=float(x.Close.iloc[-1])
+    st.caption(f"確定足 {x.index[-1]:%Y/%m/%d} ｜ 起点を1本目とする。左右2本で極値確定。")
+    st.write(f"高値 {up:,.2f}{unit}（{x.index[peak[0]]:%Y/%m/%d}）｜安値 {down:,.2f}{unit}（{x.index[trough[0]]:%Y/%m/%d}）")
+    st.write(f"次の変化候補：あと **{remaining}取引日**（{'高値' if k==1 else '安値'} {x.index[i]:%Y/%m/%d} 起算 {n}本目）")
+    st.caption("祝日・取引カレンダー未照合のため暦日への変換は保留。")
+    st.write(f"上昇仮説：期限までに終値 {up:,.2f}{unit} 超え。未達なら上昇仮説を弱める。")
+    st.write(f"下降仮説：期限までに終値 {down:,.2f}{unit} 割れ。未達なら下降仮説を弱める。")
+    st.write("両方未達：揉み合い候補。両方到達：方向保留。期限未達だけで逆方向を確定しない。")
+    w=x.tail(30); j=list(range(len(w))); end=j[-1]+remaining
+    fig=go.Figure()
+    fig.add_scatter(x=j,y=w.Close,mode="lines",name="確定終値",line=dict(color="#cbd5e1"))
+    fig.add_hline(y=up,line_color="#22c55e",line_dash="dash")
+    fig.add_hline(y=down,line_color="#ef4444",line_dash="dash")
+    fig.add_vline(x=end,line_color="#eab308",line_dash="dash")
+    fig.add_scatter(x=[j[-1],end],y=[p,up],mode="lines",name="上昇条件（仮説）",line=dict(color="#22c55e",dash="dot"))
+    fig.add_scatter(x=[j[-1],end],y=[p,down],mode="lines",name="下降条件（仮説）",line=dict(color="#ef4444",dash="dot"))
+    fig.update_layout(template="plotly_dark",height=260,margin=dict(l=8,r=8,t=10,b=35),xaxis=dict(tickmode="array",tickvals=[0,j[-1],end],ticktext=[w.index[0].strftime("%m/%d"),"最新確定足",f"+{remaining}取引日"]),legend=dict(orientation="h"),dragmode=False)
+    st.plotly_chart(fig,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+    wave=confirmed_n_wave(x)
+    if wave:
+        a,b,c,target,direction=wave
+        st.caption(f"N値 {target:,.2f}{unit} ｜ V値 {2*b[1]-c[1]:,.2f} ｜ E値 {2*b[1]-a[1]:,.2f} ｜ NT値 {2*c[1]-a[1]:,.2f}")
+    st.caption("点線は価格条件の図示であり予測経路ではありません。期限の有効性・勝率未検証。対等数値・分足は未実装。")
+
 def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     unit=" USD/oz" if sym=="XAUUSD=X" else "円"
     chart_key="strategy_"+sym+("_day" if intraday else "_swing")
@@ -759,6 +811,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
             strategy_chart(x,levels,sym=swing_sym,between=lambda: regime_panel(x,actionable=not gold and not manual))
             regime_panel(x,actionable=not gold and not manual,details_only=True)
+            time_price_panel(x,unit)
             with st.expander("従来の7条件判定（比較用）"):
                 st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
                 checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
