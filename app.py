@@ -271,6 +271,22 @@ def daytrade_data(sym):
     else:
         x.index=x.index.tz_convert("Asia/Tokyo")
     return x[x.index+pd.Timedelta(minutes=5)<=pd.Timestamp.now(tz="Asia/Tokyo")]
+def confirmed_n_wave(x):
+    # Two completed bars on either side; no unconfirmed endpoint.
+    h=x.High.to_numpy(); l=x.Low.to_numpy(); piv=[]
+    for i in range(2,len(x)-2):
+        hi=h[i]>max(h[i-2:i]) and h[i]>max(h[i+1:i+3])
+        lo=l[i]<min(l[i-2:i]) and l[i]<min(l[i+1:i+3])
+        if hi==lo: continue
+        kind=1 if hi else -1; v=float(h[i] if hi else l[i])
+        if piv and piv[-1][2]==kind:
+            if kind*v>kind*piv[-1][1]: piv[-1]=(i,v,kind)
+        else: piv.append((i,v,kind))
+    if len(piv)<3: return None
+    a,b,c=piv[-3:]; direction=b[2]
+    if not (0<direction*(c[1]-a[1])<direction*(b[1]-a[1])): return None
+    return a,b,c,c[1]+b[1]-a[1],direction
+
 def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     unit=" USD/oz" if sym=="XAUUSD=X" else "円"
     chart_key="strategy_"+sym+("_day" if intraday else "_swing")
@@ -285,6 +301,22 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     lo=float(w.Low.min()); hi=float(w.High.max())
     pad=max((hi-lo)*.15,abs(float(w.Close.iloc[-1]))*.001,1)
     bottom=lo-pad; top=hi+pad
+    wave=None
+    if not intraday:
+        h=x.High; l=x.Low
+        t=(h.rolling(9).max()+l.rolling(9).min())/2
+        k=(h.rolling(26).max()+l.rolling(26).min())/2
+        sa=((t+k)/2).shift(26).reindex(w.index)
+        sb=((h.rolling(52).max()+l.rolling(52).min())/2).shift(26).reindex(w.index)
+        f.add_scatter(x=labels,y=sa,line=dict(color="#86efac",width=1),name="先行A",hoverinfo="skip")
+        f.add_scatter(x=labels,y=sb,line=dict(color="#fca5a5",width=1),fill="tonexty",fillcolor="rgba(148,163,184,0.25)",name="先行B",hoverinfo="skip")
+        wave=confirmed_n_wave(x)
+        if wave:
+            a,b,c,target,direction=wave
+            pts=[(j,v,label) for (j,v,_),label in zip((a,b,c),("A","B","C")) if j>=len(x)-len(w)]
+            if pts:
+                f.add_scatter(x=[labels[j-len(x)+len(w)] for j,v,label in pts],y=[v for j,v,label in pts],text=[label for j,v,label in pts],mode="lines+markers+text",textposition="top center",line=dict(color="#fbbf24",width=2),name="N波動候補")
+            levels=list(levels)+[("N値目標",target,"#fbbf24")]
     visible=[]
     for name,val,col in levels:
         if bottom<=float(val)<=top:
@@ -298,6 +330,13 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
         delta=(float(val)/float(w.Close.iloc[-1])-1)*100
         direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
         st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
+    if not intraday:
+        st.caption("灰色帯：一目均衡表の雲（現在位置の先行スパンA・B）。黄色ABC：確定ピボットによるN波動候補。")
+        if wave:
+            a,b,c,target,direction=wave
+            st.write(f"N波動候補：{'上昇' if direction>0 else '下降'} ｜ A {a[1]:,.1f} → B {b[1]:,.1f} → C {c[1]:,.1f}")
+            st.caption("N値＝C＋B−A。左右2本で確定した転換点を使用する暫定抽出法。目標到達は未確定。")
+        else: st.caption("有効なN波動候補なし。")
     if between is not None: between()
     # Calculate on full available history, then align to the visible candles.
     c=indicator_history
@@ -533,6 +572,11 @@ def regime_panel(x, reference=None, actionable=False, details_only=False):
             else: st.write("一目均衡表：履歴不足")
             aligned=ich_valid and (ib>isell if q[1]=="買い" else isell>ib)
             opposed=ich_valid and (isell>ib if q[1]=="買い" else ib>isell)
+            wave=confirmed_n_wave(x)
+            if wave:
+                a,b,c,target,wd=wave
+                st.write(f"N波動候補：{'上昇' if wd>0 else '下降'} ｜ N値 {target:,.2f}")
+                st.caption("戦略方向と"+("一致" if (wd>0)==(q[1]=="買い") else "不一致")+"。参考情報であり注文条件には未追加。")
             st.write("総合判断："+("方向競合・中立" if tied or conflict else "一目と方向一致" if aligned else "一目と逆方向・注意" if opposed else "一目の方向未確定"))
         reasons=[]
         if opposed and q[0] in ("トレンド継続","レンジ突破"): reasons.append("一目均衡表と方向不一致")
