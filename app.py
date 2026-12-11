@@ -290,7 +290,7 @@ def strategy_chart(x,levels,intraday=False,sym=None):
         if bottom<=float(val)<=top:
             f.add_hline(y=float(val),line_color=col,line_dash="dash",line_width=1.4)
             visible.append(name)
-    ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
+    ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(7)))
     f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
     st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
     # Calculate on full available history, then align to the visible candles.
@@ -337,6 +337,18 @@ def strategy_chart(x,levels,intraday=False,sym=None):
         delta=(float(val)/float(w.Close.iloc[-1])-1)*100
         direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
         st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
+def oscillator_checks(c):
+    d=c.diff()
+    gain=d.clip(lower=0).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
+    loss=(-d.clip(upper=0)).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
+    rsi=(100-100/(1+gain/loss)).mask((gain==0)&(loss==0),50)
+    def rank_corr(v):
+        ranks=pd.Series(v).rank()
+        return ranks.corr(pd.Series(range(len(v))))*100 if ranks.nunique()>1 else 0.0
+    rci=c.rolling(9).apply(rank_corr,raw=True)
+    rv=float(rsi.iloc[-1]); cv=float(rci.iloc[-1])
+    return [(f"RSI(14) {rv:.1f}",rv>50,rv<50),(f"RCI(9) {cv:.1f}",cv>0,cv<0)]
+
 def render_daytrade(sym):
     try:
         z=daytrade_data(sym)
@@ -364,7 +376,10 @@ def render_daytrade(sym):
         ref=vwap if vwap is not None else float(c.rolling(20).mean().iloc[-1])
         bull=[p>max(a.iloc[-1],b.iloc[-1]),t.iloc[-1]>k.iloc[-1],p>c.iloc[-27],m.iloc[-1]>sig.iloc[-1],p>ref]
         bear=[p<min(a.iloc[-1],b.iloc[-1]),t.iloc[-1]<k.iloc[-1],p<c.iloc[-27],m.iloc[-1]<sig.iloc[-1],p<ref]
-        nb=sum(map(int,bull)); ns=sum(map(int,bear))
+        osc=oscillator_checks(c)
+        nb=sum(map(int,bull))+sum(int(u) for _,u,v in osc); ns=sum(map(int,bear))+sum(int(v) for _,u,v in osc)
+        st.caption('追加指標：'+' ｜ '.join(f'{label}：'+('買い' if u else '売り' if v else '中立') for label,u,v in osc))
+        st.caption('旧5条件：買い '+str(sum(bull))+'/5、売り '+str(sum(bear))+'/5')
         st.caption(f"5分足開始 {today.index[-1]:%m/%d %H:%M} JST｜終値 {p:,.1f}{unit}")
         age=(pd.Timestamp.now(tz="Asia/Tokyo")-(today.index[-1]+pd.Timedelta(minutes=5))).total_seconds()/60
         now=pd.Timestamp.now(tz="Asia/Tokyo")
@@ -374,9 +389,9 @@ def render_daytrade(sym):
         if gold:
             fresh=False
             st.caption("NY時間18時を取引日境界とする参考集計。取引所の休日・短縮取引・配信遅延は未確認。")
-        st.write("**"+("買い監視" if nb==5 else "売り監視" if ns==5 else "見送り")+"（参考方向）**")
-        st.progress(nb/5,text=f"買い条件 {nb}/5")
-        st.progress(ns/5,text=f"売り条件 {ns}/5")
+        st.write("**"+("買い監視" if nb>=5 and nb>ns else "売り監視" if ns>=5 and ns>nb else "見送り")+"（参考方向）**")
+        st.progress(nb/7,text=f"買い条件 {nb}/7")
+        st.progress(ns/7,text=f"売り条件 {ns}/7")
         if not fresh: st.warning("場外またはデータ遅延：新規判断保留。過去足の参考表示。")
         recent=today.tail(12)
         levels=[("直近60分高値（最大12本）",float(recent.High.max()),"#22c55e"),("最新足終値",p,"#f5c400"),("直近60分安値（最大12本）",float(recent.Low.min()),"#ef4444"),("前営業日高値",up,"#86b99a"),("前営業日安値",down,"#d9a0a0")]
@@ -491,16 +506,20 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             st.caption(f"確定日足候補 {x.index[-1]:%Y/%m/%d} ｜ 終値 {p:,.1f}{unit}")
             st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
             checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
+            st.caption(f'旧5条件：買い {sum(int(u) for _,u,v in checks)}/5、売り {sum(int(v) for _,u,v in checks)}/5')
+            checks+=oscillator_checks(c)
             nb=sum(int(u) for _,u,v in checks); ns=sum(int(v) for _,u,v in checks)
+            buy=nb>=5 and nb>ns
+            sell=ns>=5 and ns>nb
             diff=nb-ns
-            level=3+(3 if diff==5 else 2 if diff>=3 else 1 if diff>=1 else -3 if diff==-5 else -2 if diff<=-3 else -1 if diff<=-1 else 0)
+            level=3+(3 if diff>=5 else 2 if diff>=3 else 1 if diff>=1 else -3 if diff<=-5 else -2 if diff<=-3 else -1 if diff<=-1 else 0)
             names=["強い売り候補","売り候補","売り準備","中立","買い準備","買い候補","強い買い候補"]
             colors=["#b91c1c","#ef4444","#d9a0a0","#777777","#86b99a","#22c55e","#15803d"]
             cells="".join(f'<div style="flex:1;text-align:center;min-width:0"><div style="height:12px;background:{col};border-radius:3px;opacity:{1 if j==level else .42};outline:{ "2px solid white" if j==level else "none"}"></div><div style="font-size:13px;height:18px">{ "▲" if j==level else "&nbsp;"}</div></div>' for j,col in enumerate(colors))
             st.markdown(f'<div style="font-size:20px;font-weight:700;color:{colors[level]}">{names[level]}</div><div style="display:flex;gap:4px;margin-top:10px">{cells}</div><div style="display:flex;justify-content:space-between;font-size:12px"><span>売り</span><span>中立</span><span>買い</span></div>',unsafe_allow_html=True)
             for label,count,col in [("買い条件",nb,"#22c55e"),("売り条件",ns,"#ef4444")]:
                 blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(5))
-                st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/5</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
+                st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/7</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
             if gold: st.caption("金スポットの確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
             st.markdown("**"+("参考判断：" if gold or manual else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
             with st.expander("条件別の判定・不足条件"):
@@ -508,7 +527,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
                     st.write(f"{label}：{'🟢 買い' if u else '🔴 売り' if v else '⚪ 中立'}")
                 st.caption("買い不足："+("、".join(label for label,u,v in checks if not u) or "なし"))
                 st.caption("売り不足："+("、".join(label for label,u,v in checks if not v) or "なし"))
-            st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は従来の全5条件一致を維持。")
+            st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は7条件中5以上の暫定監視候補。勝率未検証。RSIは50、RCIは0を方向判定の境界とする。")
             up=float(h.tail(5).max()); down=float(l.tail(5).min())
             levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
             strategy_chart(x,levels,sym=swing_sym)
