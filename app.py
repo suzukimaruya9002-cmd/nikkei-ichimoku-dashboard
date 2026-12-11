@@ -482,8 +482,6 @@ def render_daytrade(sym):
         bear=[p<min(a.iloc[-1],b.iloc[-1]),t.iloc[-1]<k.iloc[-1],p<c.iloc[-27],m.iloc[-1]<sig.iloc[-1],p<ref]
         osc=oscillator_checks(c)
         nb=sum(map(int,bull))+sum(int(u) for _,u,v in osc); ns=sum(map(int,bear))+sum(int(v) for _,u,v in osc)
-        st.caption('追加指標：'+' ｜ '.join(f'{label}：'+('買い' if u else '売り' if v else '中立') for label,u,v in osc))
-        st.caption('旧5条件：買い '+str(sum(bull))+'/5、売り '+str(sum(bear))+'/5')
         st.caption(f"5分足開始 {today.index[-1]:%m/%d %H:%M} JST｜終値 {p:,.1f}{unit}")
         age=(pd.Timestamp.now(tz="Asia/Tokyo")-(today.index[-1]+pd.Timedelta(minutes=5))).total_seconds()/60
         now=pd.Timestamp.now(tz="Asia/Tokyo")
@@ -493,17 +491,20 @@ def render_daytrade(sym):
         if gold:
             fresh=False
             st.caption("NY時間18時を取引日境界とする参考集計。取引所の休日・短縮取引・配信遅延は未確認。")
-        st.write("**"+("買い監視" if nb>=5 and nb>ns else "売り監視" if ns>=5 and ns>nb else "見送り")+"（参考方向）**")
-        st.progress(nb/7,text=f"買い条件 {nb}/7")
-        st.progress(ns/7,text=f"売り条件 {ns}/7")
         if not fresh: st.warning("場外またはデータ遅延：新規判断保留。過去足の参考表示。")
+        regime_panel(z,reference=ref,actionable=fresh)
+        with st.expander("従来の7条件判定（比較用）"):
+            st.caption('追加指標：'+' ｜ '.join(f'{label}：'+('買い' if u else '売り' if v else '中立') for label,u,v in osc))
+            st.caption('旧5条件：買い '+str(sum(bull))+'/5、売り '+str(sum(bear))+'/5')
+            st.write("**"+("買い監視" if nb>=5 and nb>ns else "売り監視" if ns>=5 and ns>nb else "見送り")+"（参考方向）**")
+            st.progress(nb/7,text=f"買い条件 {nb}/7")
+            st.progress(ns/7,text=f"売り条件 {ns}/7")
         recent=today.tail(12)
         levels=[("直近60分高値（最大12本）",float(recent.High.max()),"#22c55e"),("最新足終値",p,"#f5c400"),("直近60分安値（最大12本）",float(recent.Low.min()),"#ef4444"),("前営業日高値",up,"#86b99a"),("前営業日安値",down,"#d9a0a0")]
         if gold:
             levels=[v for v in levels if not v[0].startswith("前営業日")]
             st.caption("前営業日全体の履歴を保証できないため前日高安は非表示。")
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
-        regime_panel(z,reference=ref,actionable=fresh)
         strategy_chart(z,levels,True,sym=sym)
         st.caption("前営業日高安の突破を監視。5分足の一目・MACD・RSI・RCI・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
     except Exception as e:
@@ -609,47 +610,49 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             buy=bull and m.iloc[-1]>sig.iloc[-1] and p>c.rolling(20).mean().iloc[-1]
             sell=bear and m.iloc[-1]<sig.iloc[-1] and p<c.rolling(20).mean().iloc[-1]
             st.caption(f"確定日足候補 {x.index[-1]:%Y/%m/%d} ｜ 終値 {p:,.1f}{unit}")
-            st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
-            checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
-            st.caption(f'旧5条件：買い {sum(int(u) for _,u,v in checks)}/5、売り {sum(int(v) for _,u,v in checks)}/5')
-            checks+=oscillator_checks(c)
-            nb=sum(int(u) for _,u,v in checks); ns=sum(int(v) for _,u,v in checks)
-            buy=nb>=5 and nb>ns
-            sell=ns>=5 and ns>nb
-            diff=nb-ns
-            level=3+(3 if diff>=5 else 2 if diff>=3 else 1 if diff>=1 else -3 if diff<=-5 else -2 if diff<=-3 else -1 if diff<=-1 else 0)
-            names=["強い売り候補","売り候補","売り準備","中立","買い準備","買い候補","強い買い候補"]
-            colors=["#b91c1c","#ef4444","#d9a0a0","#777777","#86b99a","#22c55e","#15803d"]
-            cells="".join(f'<div style="flex:1;text-align:center;min-width:0"><div style="height:12px;background:{col};border-radius:3px;opacity:{1 if j==level else .42};outline:{ "2px solid white" if j==level else "none"}"></div><div style="font-size:13px;height:18px">{ "▲" if j==level else "&nbsp;"}</div></div>' for j,col in enumerate(colors))
-            st.markdown(f'<div style="font-size:20px;font-weight:700;color:{colors[level]}">{names[level]}</div><div style="display:flex;gap:4px;margin-top:10px">{cells}</div><div style="display:flex;justify-content:space-between;font-size:12px"><span>売り</span><span>中立</span><span>買い</span></div>',unsafe_allow_html=True)
-            for label,count,col in [("買い条件",nb,"#22c55e"),("売り条件",ns,"#ef4444")]:
-                blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(len(checks)))
-                st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/7</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
-            if gold: st.caption("金スポットの確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
-            st.markdown("**"+("参考判断：" if gold or manual else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
-            with st.expander("条件別の判定・不足条件"):
-                for label,u,v in checks:
-                    st.write(f"{label}：{'🟢 買い' if u else '🔴 売り' if v else '⚪ 中立'}")
-                st.caption("買い不足："+("、".join(label for label,u,v in checks if not u) or "なし"))
-                st.caption("売り不足："+("、".join(label for label,u,v in checks if not v) or "なし"))
-            st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は7条件中5以上の暫定監視候補。勝率未検証。RSIは50、RCIは0を方向判定の境界とする。")
+            regime_panel(x,actionable=not gold and not manual)
+            with st.expander("従来の7条件判定（比較用）"):
+                st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
+                checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
+                st.caption(f'旧5条件：買い {sum(int(u) for _,u,v in checks)}/5、売り {sum(int(v) for _,u,v in checks)}/5')
+                checks+=oscillator_checks(c)
+                nb=sum(int(u) for _,u,v in checks); ns=sum(int(v) for _,u,v in checks)
+                buy=nb>=5 and nb>ns
+                sell=ns>=5 and ns>nb
+                diff=nb-ns
+                level=3+(3 if diff>=5 else 2 if diff>=3 else 1 if diff>=1 else -3 if diff<=-5 else -2 if diff<=-3 else -1 if diff<=-1 else 0)
+                names=["強い売り候補","売り候補","売り準備","中立","買い準備","買い候補","強い買い候補"]
+                colors=["#b91c1c","#ef4444","#d9a0a0","#777777","#86b99a","#22c55e","#15803d"]
+                cells="".join(f'<div style="flex:1;text-align:center;min-width:0"><div style="height:12px;background:{col};border-radius:3px;opacity:{1 if j==level else .42};outline:{ "2px solid white" if j==level else "none"}"></div><div style="font-size:13px;height:18px">{ "▲" if j==level else "&nbsp;"}</div></div>' for j,col in enumerate(colors))
+                st.markdown(f'<div style="font-size:20px;font-weight:700;color:{colors[level]}">{names[level]}</div><div style="display:flex;gap:4px;margin-top:10px">{cells}</div><div style="display:flex;justify-content:space-between;font-size:12px"><span>売り</span><span>中立</span><span>買い</span></div>',unsafe_allow_html=True)
+                for label,count,col in [("買い条件",nb,"#22c55e"),("売り条件",ns,"#ef4444")]:
+                    blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(len(checks)))
+                    st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/7</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
+                if gold: st.caption("金スポットの確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
+                st.markdown("**"+("参考判断：" if gold or manual else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
+                with st.expander("条件別の判定・不足条件"):
+                    for label,u,v in checks:
+                        st.write(f"{label}：{'🟢 買い' if u else '🔴 売り' if v else '⚪ 中立'}")
+                    st.caption("買い不足："+("、".join(label for label,u,v in checks if not u) or "なし"))
+                    st.caption("売り不足："+("、".join(label for label,u,v in checks if not v) or "なし"))
+                st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は7条件中5以上の暫定監視候補。勝率未検証。RSIは50、RCIは0を方向判定の境界とする。")
             up=float(h.tail(5).max()); down=float(l.tail(5).min())
             levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
-            regime_panel(x,actionable=not gold and not manual)
             strategy_chart(x,levels,sym=swing_sym)
-            if buy or sell:
-                entry=up if buy else down
-                risk=max(atr,1)
-                stop=entry-risk if buy else entry+risk
-                target=entry+2*risk if buy else entry-2*risk
-                st.write(f"仮想入口 {entry:,.1f}{unit}")
-                st.write(f"損切り {stop:,.1f}{unit} ｜ 利確 {target:,.1f}{unit}")
-                if swing_sym not in ["^N225","XAUUSD=X"]:
-                    shares=100*swing_math.floor(7500/(risk*100))
-                    st.caption(f"損失予算7,500円での株数上限（費用前）: {shares}株")
-                    if shares==0: st.warning("100株では予算超過：見送り")
-                else: st.caption("参考水準。実際の注文価格・契約数量・証拠金は取引商品ごとに異なります。")
-                st.caption("次の営業日の突破確認が条件。仮説の保有期限10営業日。")
+            with st.expander("従来型の仮想入口・損切り・利確（比較用）"):
+                if buy or sell:
+                    entry=up if buy else down
+                    risk=max(atr,1)
+                    stop=entry-risk if buy else entry+risk
+                    target=entry+2*risk if buy else entry-2*risk
+                    st.write(f"仮想入口 {entry:,.1f}{unit}")
+                    st.write(f"損切り {stop:,.1f}{unit} ｜ 利確 {target:,.1f}{unit}")
+                    if swing_sym not in ["^N225","XAUUSD=X"]:
+                        shares=100*swing_math.floor(7500/(risk*100))
+                        st.caption(f"損失予算7,500円での株数上限（費用前）: {shares}株")
+                        if shares==0: st.warning("100株では予算超過：見送り")
+                    else: st.caption("参考水準。実際の注文価格・契約数量・証拠金は取引商品ごとに異なります。")
+                    st.caption("次の営業日の突破確認が条件。仮説の保有期限10営業日。")
             st.caption("信用需給・決算・海外市場・費用は未反映。勝率未検証。自動発注なし。")
         except Exception as e:
             st.warning(f"判定保留：{e}")
