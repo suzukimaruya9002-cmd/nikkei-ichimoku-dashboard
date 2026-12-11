@@ -287,7 +287,73 @@ def confirmed_n_wave(x):
     if not (0<direction*(c[1]-a[1])<direction*(b[1]-a[1])): return None
     return a,b,c,c[1]+b[1]-a[1],direction
 
-def time_price_panel(x, unit):
+def time_price_journal(x, sym, unit, up, down, remaining, origin, n, allow=True):
+    import sqlite3
+    from pathlib import Path
+    from datetime import datetime, timezone
+    st.markdown("**仮説の記録・検証結果**")
+    if not allow:
+        st.info("参考データのため新規記録・結果確定を保留")
+        return
+    # Local runtime storage only; never commit market data to GitHub.
+    db=Path(".time_price_journal.sqlite3")
+    day=x.index[-1].strftime("%Y-%m-%d")
+    dates=x.index.strftime("%Y-%m-%d")
+    if not x.index.is_monotonic_increasing or dates.duplicated().any() or x[["High","Low","Close"]].isna().any().any():
+        st.warning("日足品質不足：記録保留")
+        return
+    try:
+        with sqlite3.connect(str(db),timeout=10) as con:
+            con.execute("""CREATE TABLE IF NOT EXISTS hypotheses
+                (symbol TEXT, created TEXT, start TEXT, days INTEGER, up REAL, down REAL,
+                 origin TEXT, basic INTEGER, end TEXT, high REAL, low REAL, close REAL,
+                 result TEXT, PRIMARY KEY(symbol,start))""")
+            rows=con.execute("SELECT * FROM hypotheses WHERE symbol=? ORDER BY start",(sym,)).fetchall()
+            for row in rows:
+                if row[8] is not None: continue
+                if row[2] not in dates: continue
+                future=x.loc[dates>row[2]]
+                if len(future)<row[3]: continue
+                window=future.iloc[:row[3]]
+                u=bool((window.Close>row[4]).any()); d=bool((window.Close<row[5]).any())
+                result="両条件成立・方向保留" if u and d else "上昇条件成立" if u else "下降条件成立" if d else "両条件未達・揉み合い候補"
+                con.execute("UPDATE hypotheses SET end=?,high=?,low=?,close=?,result=? WHERE symbol=? AND start=? AND end IS NULL",
+                    (window.index[-1].strftime("%Y-%m-%d"),float(window.High.max()),float(window.Low.min()),float(window.Close.iloc[-1]),result,sym,row[2]))
+            active=con.execute("SELECT * FROM hypotheses WHERE symbol=? AND end IS NULL",(sym,)).fetchone()
+            if active is None:
+                con.execute("INSERT OR IGNORE INTO hypotheses VALUES (?,?,?,?,?,?,?,?,NULL,NULL,NULL,NULL,NULL)",
+                    (sym,datetime.now(timezone.utc).isoformat(),day,int(remaining),float(up),float(down),str(origin),int(n)))
+            rows=con.execute("SELECT * FROM hypotheses WHERE symbol=? ORDER BY start DESC",(sym,)).fetchall()
+        for row in rows:
+            if row[8] is None:
+                elapsed=int((dates>row[2]).sum())
+                st.markdown(f"""**現在の固定仮説**
+- 設定時刻（UTC）：{row[1]}
+- 基準足：{row[2]} ／ 期限：以後{row[3]}取引足（残り{max(0,row[3]-elapsed)}本）
+- 上昇条件：終値 {row[4]:,.2f}{unit} 超え
+- 下降条件：終値 {row[5]:,.2f}{unit} 割れ
+- 根拠：{row[6]} 起算 {row[7]}本目
+- 結果：判定待ち""")
+        finished=[row for row in rows if row[8] is not None]
+        st.markdown(f"**過去の検証結果（{len(finished)}件）**")
+        if not finished: st.caption("期限到来済みの記録なし")
+        for row in finished:
+            st.markdown(f"""- 設定基準足：{row[2]} → 判定日：{row[8]}
+- 当初条件：上昇 {row[4]:,.2f}{unit} ／ 下降 {row[5]:,.2f}{unit}
+- 実績：最高値 {row[9]:,.2f} ／ 最安値 {row[10]:,.2f} ／ 終値 {row[11]:,.2f}{unit}
+- 結果：**{row[12]}**
+- 考察：期間内の終値突破条件で判定。方向予測の的中率や因果関係は未検証。""")
+        import csv, io
+        buf=io.StringIO()
+        writer=csv.writer(buf)
+        writer.writerow(["symbol","created_utc","start","days","up","down","origin","basic","end","high","low","close","result"])
+        writer.writerows(rows)
+        st.download_button("仮説履歴CSV（個人控え）",buf.getvalue(),file_name="time_price_"+sym.replace("^","").replace("=","")+".csv",mime="text/csv",key="journal_"+sym)
+        st.caption("期限は取得済み取引足数で判定。欠落営業日・配信元の訂正は未照合。記録はサーバー内SQLiteのみで、再起動・再デプロイ時の永続性は保証されません。画面を開いた時に更新。")
+    except Exception as e:
+        st.warning(f"仮説記録の更新失敗：{type(e).__name__}: {e}")
+
+def time_price_panel(x, unit, sym, allow=True):
     """Independent, unvalidated daily time/price scenario; confirmed pivots only."""
     st.markdown("**時間・価格による転換判定（一目・日足）**")
     h=x.High.to_numpy(); l=x.Low.to_numpy(); piv=[]
@@ -338,6 +404,7 @@ def time_price_panel(x, unit):
         a,b,c,target,direction=wave
         st.caption(f"N値 {target:,.2f}{unit} ｜ V値 {2*b[1]-c[1]:,.2f} ｜ E値 {2*b[1]-a[1]:,.2f} ｜ NT値 {2*c[1]-a[1]:,.2f}")
     st.caption("点線は価格条件の図示であり予測経路ではありません。期限の有効性・勝率未検証。対等数値・分足は未実装。")
+    time_price_journal(x,sym,unit,up,down,remaining,x.index[i].strftime("%Y-%m-%d"),n,allow)
 
 def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     unit=" USD/oz" if sym=="XAUUSD=X" else "円"
@@ -811,7 +878,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
             strategy_chart(x,levels,sym=swing_sym,between=lambda: regime_panel(x,actionable=not gold and not manual))
             regime_panel(x,actionable=not gold and not manual,details_only=True)
-            time_price_panel(x,unit)
+            time_price_panel(x,unit,swing_sym,allow=not manual and not gold)
             with st.expander("従来の7条件判定（比較用）"):
                 st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
                 checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
