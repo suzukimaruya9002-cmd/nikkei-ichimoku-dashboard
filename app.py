@@ -406,6 +406,29 @@ def time_price_panel(x, unit, sym, allow=True):
     st.caption("点線は価格条件の図示であり予測経路ではありません。期限の有効性・勝率未検証。対等数値・分足は未実装。")
     time_price_journal(x,sym,unit,up,down,remaining,x.index[i].strftime("%Y-%m-%d"),n,allow)
 
+def swing_vwap_series(x, sym):
+    # Daily typical-price approximation; no synthetic volume for index/spot.
+    if sym not in ("4062.T","5803.T") or "Volume" not in x:
+        return []
+    v=pd.to_numeric(x.Volume,errors="coerce")
+    p=(x.High+x.Low+x.Close)/3
+    valid=v.notna() & (v>0) & p.notna()
+    out=[]
+    if len(x)>=20 and valid.tail(20).all():
+        vv=v.where(valid)
+        out.append(("20日VWAP", (p*vv).rolling(20).sum()/vv.rolling(20).sum(), "#38bdf8", "直近20取引日"))
+    h=x.High.to_numpy(); l=x.Low.to_numpy()
+    for kind,name,col in [(1,"高値起点AVWAP","#f97316"),(-1,"安値起点AVWAP","#a78bfa")]:
+        ids=[i for i in range(2,len(x)-2) if (h[i]>max(h[i-2:i]) and h[i]>max(h[i+1:i+3])) if kind==1] if kind==1 else [i for i in range(2,len(x)-2) if l[i]<min(l[i-2:i]) and l[i]<min(l[i+1:i+3])]
+        if not ids: continue
+        i=ids[-1]
+        if not valid.iloc[i:].all(): continue
+        vv=v.iloc[i:]; series=((p.iloc[i:]*vv).cumsum()/vv.cumsum()).reindex(x.index)
+        # The anchor becomes knowable only after two further completed bars.
+        series.iloc[:i+2]=float("nan")
+        out.append((name,series,col,x.index[i].strftime("%Y/%m/%d")))
+    return out
+
 def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     unit=" USD/oz" if sym=="XAUUSD=X" else "円"
     chart_key="strategy_"+sym+("_day" if intraday else "_swing")
@@ -421,7 +444,12 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     pad=max((hi-lo)*.15,abs(float(w.Close.iloc[-1]))*.001,1)
     bottom=lo-pad; top=hi+pad
     wave=None
+    vwaps=[]
     if not intraday:
+        vwaps=swing_vwap_series(x,sym)
+        for name,series,col,origin in vwaps:
+            f.add_scatter(x=labels,y=series.reindex(w.index),mode='lines',name=name,line=dict(color=col,width=2),connectgaps=False)
+
         h=x.High; l=x.Low
         t=(h.rolling(9).max()+l.rolling(9).min())/2
         k=(h.rolling(26).max()+l.rolling(26).min())/2
@@ -456,6 +484,16 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
             st.write(f"N波動候補：{'上昇' if direction>0 else '下降'} ｜ A {a[1]:,.1f} → B {b[1]:,.1f} → C {c[1]:,.1f}")
             st.caption("N値＝C＋B−A。左右2本で確定した転換点を使用する暫定抽出法。目標到達は未確定。")
         else: st.caption("有効なN波動候補なし。")
+    if not intraday:
+        st.markdown("**VWAP・AVWAP（総合分析用）**")
+        if not vwaps:
+            st.caption("指数・金スポットは実約定出来高がないため非表示。株式は有効な出来高不足時も非表示。")
+        for name,series,col,origin in vwaps:
+            value=float(series.iloc[-1])
+            delta=(float(x.Close.iloc[-1])/value-1)*100
+            st.markdown(f"- :{ 'orange' if col=='#f97316' else 'violet' if col=='#a78bfa' else 'blue' }[{name}]：{value:,.2f}{unit}（株価乖離 {delta:+.2f}%）｜起点：{origin}")
+        if vwaps:
+            st.caption("日足の典型価格（高値＋安値＋終値）÷3を出来高加重した近似値。高安は左右2本で確定。既存の一目単独・売買条件には混ぜず、参考表示のみ。")
     if between is not None: between()
     # Calculate on full available history, then align to the visible candles.
     c=indicator_history
