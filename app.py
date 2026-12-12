@@ -997,7 +997,16 @@ if page=="セクターモメンタム":
     scope=st.radio("分類",["公式業種","投資テーマ"],horizontal=True,key="momentum_scope")
     from pathlib import Path
     try:
-        m=pd.read_csv(Path(__file__).resolve().parent/"data"/"sector_momentum.csv")
+        path=Path(__file__).resolve().parent/"data"/"sector_momentum.csv"
+        if path.exists():
+            m=pd.read_csv(path)
+        elif scope=="公式業種":
+            st.caption("保存データ未連携のためETF代理ランキングを暫定計算。日本17分類・米国11分類。東証33業種そのものではありません。売買代金・上昇銘柄比率は未評価。")
+            from sector_momentum import ranking
+            cached_ranking=st.cache_data(ttl=3600,show_spinner="直近確定日足を取得・計算中")(ranking)
+            m=cached_ranking(market)
+        else:
+            raise FileNotFoundError("テーマ構成・保存データ未連携")
         required=["as_of","market","scope","sector","score","coverage","phase","return_5d","return_20d","relative_strength","source"]
         if not set(required).issubset(m.columns): raise ValueError("必要列が不足")
         m=m[m.market.eq(market)&m.scope.eq(scope)].copy()
