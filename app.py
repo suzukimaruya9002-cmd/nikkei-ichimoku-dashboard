@@ -103,8 +103,14 @@ def gold_candles(interval,years=1):
     if years==1:
         try:
             return biquote_candles(interval)
-        except Exception:
-            pass
+        except Exception as primary_error:
+            try:
+                return dukascopy_candles(interval,years)
+            except Exception as fallback_error:
+                raise RuntimeError(
+                    f"XAUUSD {interval}: biquote {type(primary_error).__name__}: {primary_error}; "
+                    f"Dukascopy {type(fallback_error).__name__}: {fallback_error}"
+                ) from fallback_error
     return dukascopy_candles(interval,years)
 
 @st.cache_data(ttl=300,show_spinner=False)
