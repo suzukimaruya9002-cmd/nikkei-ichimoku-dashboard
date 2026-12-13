@@ -1,6 +1,6 @@
 import unittest
 import pandas as pd
-from data_platform import Request, Batch, acquire, expected_from_sessions
+from data_platform import Request, Batch, acquire, expected_from_sessions, expected_from_exchange_calendar
 
 class TestContract(unittest.TestCase):
     def test_independent_intervals(self):
@@ -59,6 +59,24 @@ class TestSessions(unittest.TestCase):
         with self.assertRaises(ValueError):
             expected_from_sessions([],"1d","2026-12-11 00:00Z","-1s")
         self.assertEqual(len(expected_from_sessions([],"1m","2026-12-11 00:00Z")),0)
+
+class TestCalendarAdapter(unittest.TestCase):
+    def test_daily_and_intraday_break(self):
+        class Calendar:
+            def sessions_in_range(self, first, last):
+                return ["2026-12-11"]
+            def session_open(self, day):
+                return pd.Timestamp(day+" 09:00+09:00")
+            def session_close(self, day):
+                return pd.Timestamp(day+" 15:30+09:00")
+            def session_break_start(self, day):
+                return pd.Timestamp(day+" 11:30+09:00")
+            def session_break_end(self, day):
+                return pd.Timestamp(day+" 12:30+09:00")
+        args=(Calendar(),"2026-12-11","2026-12-13")
+        daily=expected_from_exchange_calendar(*args,"1d","2026-12-13 12:00Z")
+        self.assertEqual(list(daily),[pd.Timestamp("2026-12-11 06:30Z")])
+        self.assertEqual(len(expected_from_exchange_calendar(*args,"1m","2026-12-13 12:00Z")),330)
 
 if __name__=="__main__":
     unittest.main()
