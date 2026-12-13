@@ -292,6 +292,8 @@ def confirmed_n_wave(x):
     for end in range(len(piv)-1,max(1,len(piv)-12),-1):
         a,b,c=piv[end-2:end+1]; direction=b[2]
         if not (0<direction*(c[1]-a[1])<direction*(b[1]-a[1])): continue
+        # Equal-leg timing is a provisional hypothesis; do not show expired scenarios as forecasts.
+        if c[0]+(b[0]-a[0]) < len(x): continue
         target=c[1]+b[1]-a[1]
         if direction>0:
             if (l[c[0]+1:]<c[1]).any() or (h[c[0]+1:]>=target).any(): continue
@@ -474,6 +476,9 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
         f.add_scatter(x=labels,y=sa,line=dict(color="#86efac",width=1),name="先行A",hoverinfo="skip")
         f.add_scatter(x=labels,y=sb,line=dict(color="#fca5a5",width=1),fill="tonexty",fillcolor="rgba(148,163,184,0.25)",name="先行B",hoverinfo="skip")
         wave=confirmed_n_wave(x)
+        if wave and wave[0][0]<len(x)-len(w):
+            st.caption("N波動のA点が表示範囲外です。表示本数を増やすと全体を確認できます。")
+            wave=None
         if wave:
             a,b,c,target,direction=wave
             pts=[(j,v,label) for (j,v,_),label in zip((a,b,c),("A","B","C")) if j>=len(x)-len(w)]
@@ -532,7 +537,7 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
             st.write(f"N波動候補：{'上昇' if direction>0 else '下降'} ｜ A {a[1]:,.1f} → B {b[1]:,.1f} → C {c[1]:,.1f} → D（予想） {target:,.1f}{unit}")
             st.caption("N値＝C＋B−A。左右2本で確定した直近最大11組の転換点候補を探索。C突破・目標到達済みは除外する暫定抽出法。黄色点線C→Dは価格・時間の仮説。目標到達は未確定。");
             st.caption(f"D予想日：{ddate:%Y/%m/%d}（{dstatus}）。A→BとC→Dの間隔を同じ{dsteps}取引日間隔と仮定。将来日は平日換算で休場日未補正。")
-        else: st.caption("有効なN波動候補なし：確定転換点不足、押し・戻り条件不成立、C突破による無効化、またはN値到達済み。")
+        else: st.caption("有効なN波動候補なし：確定転換点不足、押し・戻り条件不成立、C突破による無効化、N値到達済み、予想期限経過、または表示範囲不足。")
     if not intraday:
         st.markdown("**VWAP・AVWAP（総合分析用）**")
         if not vwaps:
