@@ -95,3 +95,26 @@ def expected_from_sessions(sessions, interval, as_of, publication_delay="0s"):
                 closes.append(end)
         result.extend(t for t in closes if t + delay <= now)
     return pd.DatetimeIndex(result, tz="UTC")
+
+
+def expected_from_exchange_calendar(calendar, first_session, last_session, interval,
+                                    as_of, publication_delay="0s"):
+    """Adapt an exchange_calendars-compatible calendar; never guess missing sessions.
+    Gold spot requires its own provider calendar and must not use this equity adapter.
+    """
+    sessions = []
+    for day in calendar.sessions_in_range(first_session, last_session):
+        start, end = calendar.session_open(day), calendar.session_close(day)
+        if interval == "1d":
+            sessions.append((start, end))
+            continue
+        left, right = calendar.session_break_start(day), calendar.session_break_end(day)
+        if pd.isna(left) != pd.isna(right):
+            raise ValueError("incomplete calendar break")
+        if pd.isna(left):
+            sessions.append((start, end))
+        else:
+            if not start < left < right < end:
+                raise ValueError("invalid calendar break")
+            sessions.extend(((start, left), (right, end)))
+    return expected_from_sessions(sessions, interval, as_of, publication_delay)
