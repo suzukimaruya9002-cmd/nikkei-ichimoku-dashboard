@@ -397,8 +397,11 @@ def time_price_panel(x, unit, sym, allow=True):
     p=float(x.Close.iloc[-1])
     st.caption(f"確定足 {x.index[-1]:%Y/%m/%d} ｜ 起点を1本目とする。左右2本で極値確定。")
     st.write(f"高値 {up:,.2f}{unit}（{x.index[peak[0]]:%Y/%m/%d}）｜安値 {down:,.2f}{unit}（{x.index[trough[0]]:%Y/%m/%d}）")
-    st.write(f"次の変化候補：あと **{remaining}取引日**（{'高値' if k==1 else '安値'} {x.index[i]:%Y/%m/%d} 起算 {n}本目）")
-    st.caption("祝日・取引カレンダー未照合のため暦日への変換は保留。")
+    deadline=pd.Timestamp(x.index[-1])+pd.offsets.BDay(remaining)
+    weekday="月火水木金土日"[deadline.weekday()]
+    deadline_label=f"{deadline:%Y/%m/%d}（{weekday}）"
+    st.write(f"次の変化候補：**{deadline_label}（概算）｜あと {remaining}取引日**（{'高値' if k==1 else '安値'} {x.index[i]:%Y/%m/%d} 起算 {n}本目）")
+    st.caption("日付は最新確定足から平日換算した概算。祝日・市場固有の休場日は未補正。")
     st.write(f"上昇仮説：期限までに終値 {up:,.2f}{unit} 超え。未達なら上昇仮説を弱める。")
     st.write(f"下降仮説：期限までに終値 {down:,.2f}{unit} 割れ。未達なら下降仮説を弱める。")
     st.write("両方未達：揉み合い候補。両方到達：方向保留。期限未達だけで逆方向を確定しない。")
@@ -410,7 +413,7 @@ def time_price_panel(x, unit, sym, allow=True):
     fig.add_vline(x=end,line_color="#eab308",line_dash="dash")
     fig.add_scatter(x=[j[-1],end],y=[p,up],mode="lines",name="上昇条件（仮説）",line=dict(color="#22c55e",dash="dot"))
     fig.add_scatter(x=[j[-1],end],y=[p,down],mode="lines",name="下降条件（仮説）",line=dict(color="#ef4444",dash="dot"))
-    fig.update_layout(template="plotly_dark",height=260,margin=dict(l=8,r=8,t=10,b=35),xaxis=dict(tickmode="array",tickvals=[0,j[-1],end],ticktext=[w.index[0].strftime("%m/%d"),"最新確定足",f"+{remaining}取引日"]),legend=dict(orientation="h"),dragmode=False)
+    fig.update_layout(template="plotly_dark",height=260,margin=dict(l=8,r=8,t=10,b=35),xaxis=dict(tickmode="array",tickvals=[0,j[-1],end],ticktext=[w.index[0].strftime("%m/%d"),"最新確定足",f"{deadline:%m/%d} (+{remaining}日)"]),legend=dict(orientation="h"),dragmode=False)
     st.plotly_chart(fig,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
     wave=confirmed_n_wave(x)
     if wave:
