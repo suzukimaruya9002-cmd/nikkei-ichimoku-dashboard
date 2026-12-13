@@ -996,6 +996,13 @@ if page=="セクターモメンタム":
     market=st.radio("市場",["日本","米国"],horizontal=True,key="momentum_market")
     scope=st.radio("分類",["公式業種","投資テーマ"],horizontal=True,key="momentum_scope")
     from pathlib import Path
+    if scope=="投資テーマ":
+        from sector_momentum import THEMES
+        st.subheader("投資テーマ・構成企業")
+        st.caption("暫定の固定構成。順位ではありません。株価・売買戦略は検証済みデータ取得後に表示します。")
+        for theme, members in THEMES[market].items():
+            with st.expander(theme):
+                st.dataframe(pd.DataFrame([{"企業名":name,"証券コード":code.removesuffix(".T")} for code,name in members.items()]),hide_index=True,use_container_width=True)
     try:
         path=Path(__file__).resolve().parent/"data"/"sector_momentum.csv"
         if path.exists():
