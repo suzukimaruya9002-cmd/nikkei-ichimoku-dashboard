@@ -527,7 +527,7 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
         for name,series,col,origin in vwaps:
             value=float(series.iloc[-1])
             delta=(float(x.Close.iloc[-1])/value-1)*100
-            st.markdown(f"- :{ 'orange' if col=='#f97316' else 'violet' if col=='#a78bfa' else 'blue' }[{name}]：{value:,.2f}{unit}（株価乖離 {delta:+.2f}%）｜起点：{origin}")
+            st.markdown(f'<div style="margin:8px 0"><span style="color:{col};font-weight:600">━ {name}</span>：{value:,.2f}{unit}（株価乖離 {delta:+.2f}%）｜起点：{origin}</div>',unsafe_allow_html=True)
         if vwaps:
             st.caption("日足の典型価格（高値＋安値＋終値）÷3を出来高加重した近似値。高安は左右2本で確定。既存の一目単独・売買条件には混ぜず、参考表示のみ。")
     if between is not None: between()
