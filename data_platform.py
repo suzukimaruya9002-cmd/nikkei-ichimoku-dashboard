@@ -62,3 +62,36 @@ def acquire(request, provider):
         raise ValueError("interval")
     validate(request, batch)
     return batch
+
+
+def expected_from_sessions(sessions, interval, as_of, publication_delay="0s"):
+    """Build UTC close-labelled bars from authoritative provider session segments.
+    sessions: iterable of (open, close), including breaks as separate segments.
+    Daily callers must supply one full-session segment per trading date.
+    No guessed holidays or weekend fallback.
+    """
+    now = pd.Timestamp(as_of)
+    delay = pd.Timedelta(publication_delay)
+    if now.tzinfo is None or pd.isna(now) or pd.isna(delay) or delay < pd.Timedelta(0):
+        raise ValueError("invalid calendar clock")
+    if interval not in ("1d", "1m", "5m", "15m"):
+        raise ValueError("interval")
+    result = []
+    previous = None
+    for start, end in sessions:
+        start, end = pd.Timestamp(start), pd.Timestamp(end)
+        if pd.isna(start) or pd.isna(end) or start.tzinfo is None or end.tzinfo is None or start >= end:
+            raise ValueError("invalid session")
+        start, end = start.tz_convert("UTC"), end.tz_convert("UTC")
+        if previous is not None and start < previous:
+            raise ValueError("overlapping sessions")
+        previous = end
+        if interval == "1d":
+            closes = [end]
+        else:
+            step = pd.Timedelta(minutes=int(interval[:-1]))
+            closes = list(pd.date_range(start + step, end, freq=step))
+            if not closes or closes[-1] != end:
+                closes.append(end)
+        result.extend(t for t in closes if t + delay <= now)
+    return pd.DatetimeIndex(result, tz="UTC")
