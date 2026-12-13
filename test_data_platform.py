@@ -18,7 +18,12 @@ class TestContract(unittest.TestCase):
                         def intraday(self,r):
                             assert r.interval!="1d"
                             return batch
-                    self.assertIs(acquire(req,Fake()),batch)
+                    result=acquire(req,Fake())
+                    pd.testing.assert_frame_equal(result.bars,bars)
+                    self.assertEqual(result.source,batch.source)
+                    batch.bars=bars.astype(str)
+                    pd.testing.assert_frame_equal(acquire(req,Fake()).bars,bars)
+                    self.assertEqual(batch.bars.iloc[0,0],"10")
                     batch.bars=bars.iloc[:1]
                     with self.assertRaises(ValueError): acquire(req,Fake())
                     batch.bars=bars.copy()
