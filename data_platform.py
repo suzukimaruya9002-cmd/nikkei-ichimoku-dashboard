@@ -60,8 +60,9 @@ def acquire(request, provider):
         batch = provider.intraday(request)
     else:
         raise ValueError("interval")
-    validate(request, batch)
-    return batch
+    normalized = validate(request, batch)
+    return Batch(normalized, batch.source, batch.fetched_at,
+                 batch.finalized_at, batch.adjustment)
 
 
 def expected_from_sessions(sessions, interval, as_of, publication_delay="0s"):
