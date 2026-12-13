@@ -513,7 +513,17 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
         direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
         st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
     if not intraday:
-        st.caption("灰色帯：一目均衡表の雲（現在位置の先行スパンA・B）。黄色ABC：確定ピボットによるN波動候補。")
+        st.markdown("**一目均衡表の雲**")
+        st.markdown('<span style="color:#86efac">━ 先行スパンA</span>：転換線と基準線の平均を26期間先に表示。<br><span style="color:#fca5a5">━ 先行スパンB</span>：過去52期間の高値・安値の中間値を26期間先に表示。',unsafe_allow_html=True)
+        st.caption("灰色帯は両スパンの間。株価が雲の上なら上昇優勢、下なら下降優勢、内部なら方向不明瞭の目安。雲は支持・抵抗帯の候補であり、厚さだけで強さは確定しない。")
+        if pd.notna(sa.iloc[-1]) and pd.notna(sb.iloc[-1]):
+            cloud_lo,cloud_hi=sorted([float(sa.iloc[-1]),float(sb.iloc[-1])])
+            close=float(w.Close.iloc[-1])
+            position="雲の上" if close>cloud_hi else "雲の下" if close<cloud_lo else "雲の中"
+            st.write(f"現在の株価：{position} ｜ 雲下限 {cloud_lo:,.1f}{unit} ～ 上限 {cloud_hi:,.1f}{unit}")
+        else:
+            st.caption("現在位置の雲は履歴不足のため判定不可。")
+        st.caption("黄色ABC：確定ピボットによるN波動候補。")
         if wave:
             a,b,c,target,direction=wave
             st.write(f"N波動候補：{'上昇' if direction>0 else '下降'} ｜ A {a[1]:,.1f} → B {b[1]:,.1f} → C {c[1]:,.1f} → D（予想） {target:,.1f}{unit}")
