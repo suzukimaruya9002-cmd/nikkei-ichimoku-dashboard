@@ -33,3 +33,23 @@ def ranking(market):
     z["as_of"]=pd.Timestamp(date.date()).tz_localize("Asia/Tokyo" if market=="日本" else "America/New_York")+pd.Timedelta(hours=15,minutes=30 if market=="日本" else 0)+(pd.Timedelta(hours=1) if market=="米国" else pd.Timedelta(0))
     for k in ["return_5d","return_20d","relative_strength","acceleration"]: z[k]=z[k].map(lambda x:f"{x:+.2%}")
     return z
+
+
+# Fixed illustrative theme membership; equal-weight, not official indices.
+THEMES = {
+    "日本": {
+        "半導体製造装置": {"8035.T":"東京エレクトロン","7735.T":"SCREEN","6146.T":"ディスコ"},
+        "半導体検査": {"6857.T":"アドバンテスト","6920.T":"レーザーテック"},
+        "半導体基板": {"4062.T":"イビデン","4004.T":"レゾナック（基板材料）"},
+        "光通信・電線": {"5803.T":"フジクラ","5801.T":"古河電工","5802.T":"住友電工"},
+        "電力設備": {"6501.T":"日立製作所","6508.T":"明電舎","6504.T":"富士電機"},
+        "防衛・造船": {"7011.T":"三菱重工","7012.T":"川崎重工","7013.T":"IHI"},
+        "FA・ロボット": {"6954.T":"ファナック","6506.T":"安川電機","6861.T":"キーエンス"},
+    },
+    "米国": {
+        "半導体": {"NVDA":"NVIDIA","AMD":"AMD","AVGO":"Broadcom"},
+        "半導体製造装置": {"AMAT":"Applied Materials","LRCX":"Lam Research","KLAC":"KLA"},
+        "電力・冷却設備": {"VRT":"Vertiv","ETN":"Eaton","GEV":"GE Vernova"},
+        "光通信": {"COHR":"Coherent","LITE":"Lumentum","CIEN":"Ciena"},
+    },
+}
