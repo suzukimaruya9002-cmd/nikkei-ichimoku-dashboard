@@ -288,10 +288,17 @@ def confirmed_n_wave(x):
         if piv and piv[-1][2]==kind:
             if kind*v>kind*piv[-1][1]: piv[-1]=(i,v,kind)
         else: piv.append((i,v,kind))
-    if len(piv)<3: return None
-    a,b,c=piv[-3:]; direction=b[2]
-    if not (0<direction*(c[1]-a[1])<direction*(b[1]-a[1])): return None
-    return a,b,c,c[1]+b[1]-a[1],direction
+    # Search recent confirmed triples, but never revive an invalidated or completed target.
+    for end in range(len(piv)-1,max(1,len(piv)-12),-1):
+        a,b,c=piv[end-2:end+1]; direction=b[2]
+        if not (0<direction*(c[1]-a[1])<direction*(b[1]-a[1])): continue
+        target=c[1]+b[1]-a[1]
+        if direction>0:
+            if (l[c[0]+1:]<c[1]).any() or (h[c[0]+1:]>=target).any(): continue
+        else:
+            if (h[c[0]+1:]>c[1]).any() or (l[c[0]+1:]<=target).any(): continue
+        return a,b,c,target,direction
+    return None
 
 def time_price_journal(x, sym, unit, up, down, remaining, origin, n, allow=True):
     import sqlite3
@@ -510,9 +517,9 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
         if wave:
             a,b,c,target,direction=wave
             st.write(f"N波動候補：{'上昇' if direction>0 else '下降'} ｜ A {a[1]:,.1f} → B {b[1]:,.1f} → C {c[1]:,.1f} → D（予想） {target:,.1f}{unit}")
-            st.caption("N値＝C＋B−A。左右2本で確定した転換点を使用する暫定抽出法。黄色点線C→Dは価格・時間の仮説。目標到達は未確定。");
+            st.caption("N値＝C＋B−A。左右2本で確定した直近最大11組の転換点候補を探索。C突破・目標到達済みは除外する暫定抽出法。黄色点線C→Dは価格・時間の仮説。目標到達は未確定。");
             st.caption(f"D予想日：{ddate:%Y/%m/%d}（{dstatus}）。A→BとC→Dの間隔を同じ{dsteps}取引日間隔と仮定。将来日は平日換算で休場日未補正。")
-        else: st.caption("有効なN波動候補なし。")
+        else: st.caption("有効なN波動候補なし：確定転換点不足、押し・戻り条件不成立、C突破による無効化、またはN値到達済み。")
     if not intraday:
         st.markdown("**VWAP・AVWAP（総合分析用）**")
         if not vwaps:
