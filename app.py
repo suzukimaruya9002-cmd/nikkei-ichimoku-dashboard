@@ -94,7 +94,7 @@ def biquote_candles(interval):
         rows.append((t,o,h,l,c,0.0))
     d=pd.DataFrame(rows,columns=["Date","Open","High","Low","Close","Volume"]).set_index("Date").sort_index()
     if len(d)<minimum or d.index.has_duplicates: raise ValueError("biquote insufficient or duplicate history")
-    if not 0<=(now-d.index[-1]).total_seconds()<=age: raise ValueError("biquote stale history")
+    if not 0<=(now-d.index[-1]).total_seconds()<=age: raise ValueError(f"biquote stale history: last_open={d.index[-1].isoformat()}, checked_at={now.isoformat()}, max_age_seconds={age}")
     d.attrs["gold_source"]="biquote MID"
     return d
 
