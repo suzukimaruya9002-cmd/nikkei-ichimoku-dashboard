@@ -32,6 +32,25 @@ class TestSnapshotStore(unittest.TestCase):
             pd.testing.assert_frame_equal(store.read(minute, second).bars, bars)
             pd.testing.assert_frame_equal(store.read(req, second).bars, revised)
 
+    def test_covering_snapshot_as_of(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SnapshotStore(directory)
+            idx = pd.date_range("2026-12-10 06:30Z", periods=2, freq="D")
+            req = Request("JP", "synthetic", "1d", idx, "raw")
+            sub = Request("JP", "synthetic", "1d", idx[1:], "raw")
+            bars = pd.DataFrame({"Open":[10,11],"High":[13,14],"Low":[9,10],"Close":[11,12]}, index=idx)
+            first = idx[-1] + pd.Timedelta(hours=1)
+            second = first + pd.Timedelta(hours=1)
+            store.save(req, Batch(bars, "synthetic", first, idx[-1], "raw"))
+            revised = bars.iloc[1:].assign(Close=13)
+            store.save(sub, Batch(revised, "synthetic", second, idx[-1], "raw"))
+            self.assertIsNone(store.read(sub, first-pd.Timedelta(seconds=1)))
+            pd.testing.assert_frame_equal(store.read(sub, first).bars, bars.iloc[1:])
+            pd.testing.assert_frame_equal(store.read(sub, second).bars, revised)
+            pd.testing.assert_frame_equal(store.read(req, second).bars, bars)
+            missing = Request("JP", "synthetic", "1d", idx + pd.Timedelta(days=2), "raw")
+            self.assertIsNone(store.read(missing, second))
+
     def test_private_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
