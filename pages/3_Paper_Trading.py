@@ -84,9 +84,12 @@ def strategy_name(value):
     return value
 def price(value):
     try:
-        return f"{float(value):,.2f}".rstrip("0").rstrip(".") if "." in f"{float(value):,.2f}" else str(value)
+        return f"{float(value):,.2f}".rstrip("0").rstrip(".") if pd.notna(value) else "未記録"
     except (ValueError, TypeError):
         return "未記録"
+def stamp(value):
+    t = pd.to_datetime(value, errors="coerce", utc=True)
+    return t.tz_convert("Asia/Tokyo").strftime("%m/%d %H:%M JST") if pd.notna(t) else "未記録"
 for row in df.sort_values("proposed_at",ascending=False).to_dict("records"):
     symbol = str(row.get("symbol",""))
     mode_label = {"daytrade":"デイトレ","swing":"スイング"}.get(row.get("mode"),"期間不明")
@@ -95,17 +98,33 @@ for row in df.sort_values("proposed_at",ascending=False).to_dict("records"):
     with st.container(border=True):
         st.markdown("**"+names.get(symbol,symbol)+"｜"+mode_label+"・"+side+"**")
         st.write(strategy_name(row.get("method","")))
-        st.caption("状態："+status)
+        st.write("**状態："+status+"**")
         st.write("発動価格：**"+price(row.get("trigger"))+"**")
         a,b=st.columns(2)
         a.write("損切り："+price(row.get("stop")))
         b.write("利確："+price(row.get("target")))
         st.caption("登録："+str(row.get("proposed_at",""))[:16].replace("T"," ")+" JST")
-        st.caption("期限："+str(row.get("expires_at",""))[:16].replace("T"," ")+" JST")
+        st.write("売買開始予定："+stamp(row.get("active_from")))
+        st.write("新規注文期限："+stamp(row.get("expires_at")))
+        st.write("強制決済予定："+stamp(row.get("force_exit")))
         match = results[results["proposal_id"].eq(row["proposal_id"])] if "proposal_id" in results else pd.DataFrame()
+        result = match.iloc[-1].to_dict() if not match.empty else {}
+        st.markdown("**実行・検証結果**")
+        st.write("約定日時："+stamp(result.get("filled_at",result.get("entry_at"))))
+        st.write("約定価格："+price(result.get("entry_price",result.get("fill_price"))))
+        st.write("決済日時："+stamp(result.get("closed_at")))
+        st.write("決済価格："+price(result.get("exit_price")))
+        reason = result.get("reason",result.get("exit_reason"))
+        st.write("判定理由："+(str(reason) if pd.notna(reason) and reason else "検証記録なし（条件不成立とは区別）"))
+        st.write("最終検証："+stamp(result.get("checked_at")))
         if not match.empty and row.get("status") == "closed" and "net_pnl_jpy" in match and pd.notna(pd.to_numeric(match.iloc[-1]["net_pnl_jpy"],errors="coerce")):
             st.write("確定純損益：",f'{float(match.iloc[-1]["net_pnl_jpy"]):+,.0f} 円')
         else:
             st.caption("確定損益：未集計")
+        hypothetical = pd.to_numeric(result.get("hypothetical_net_pnl_jpy"),errors="coerce")
+        st.write("仮定損益（実績外）："+(f"{hypothetical:+,.0f} 円" if pd.notna(hypothetical) else "未検証"))
+        st.caption("仮定損益の基準："+str(result.get("hypothetical_basis") or "未記録"))
+        st.write("戦略評価："+str(result.get("evaluation") or "検証待ち"))
+        st.caption("検証出典："+str(result.get("verification_source") or "未記録"))
         with st.expander("注文条件・詳細"):
             st.json({k:v for k,v in row.items() if k not in {"source","source_bar"}})
