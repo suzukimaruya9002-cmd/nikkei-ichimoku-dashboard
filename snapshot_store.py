@@ -43,14 +43,27 @@ class SnapshotStore:
         now = pd.Timestamp(as_of)
         if pd.isna(now) or now.tzinfo is None:
             raise ValueError("timezone required")
+        # Select a single covering snapshot; never splice different sources or vintages.
+        expected = request.expected
+        if not isinstance(expected, pd.DatetimeIndex) or expected.tz is None or expected.hasnans or not expected.is_unique or not expected.is_monotonic_increasing or len(expected) == 0:
+            raise ValueError("index")
+        identity = [request.market, request.symbol, request.interval, request.adjustment]
         with self.connect() as db:
-            row = db.execute("SELECT payload FROM snapshot_history WHERE key=? AND fetched_ns<=? ORDER BY fetched_ns DESC LIMIT 1", (self.key(request), now.value)).fetchone()
-        if row is None:
-            return None
-        p = json.loads(row[0])
-        fetched = pd.Timestamp(p["fetched"])
-        if fetched > now:
-            return None
-        batch = Batch(pd.DataFrame(p["values"], columns=p["columns"], index=request.expected),
-                      p["source"], fetched, pd.Timestamp(p["finalized"]), p["adjustment"])
-        return Batch(validate(request, batch), batch.source, batch.fetched_at, batch.finalized_at, batch.adjustment)
+            rows = db.execute("SELECT key, payload FROM snapshot_history WHERE fetched_ns<=? ORDER BY fetched_ns DESC, key ASC", (now.value,))
+            for key, payload in rows:
+                stored = json.loads(key)
+                if stored[:4] != identity:
+                    continue
+                dates = pd.DatetimeIndex(stored[4])
+                if not expected.isin(dates).all():
+                    continue
+                p = json.loads(payload)
+                fetched = pd.Timestamp(p["fetched"])
+                if fetched > now:
+                    continue
+                frame = pd.DataFrame(p["values"], columns=p["columns"], index=dates)
+                frame = frame.loc[expected.tz_convert("UTC")].copy()
+                frame.index = expected
+                batch = Batch(frame, p["source"], fetched, pd.Timestamp(p["finalized"]), p["adjustment"])
+                return Batch(validate(request, batch), batch.source, batch.fetched_at, batch.finalized_at, batch.adjustment)
+        return None
