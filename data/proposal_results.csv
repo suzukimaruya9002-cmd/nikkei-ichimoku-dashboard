@@ -1,1 +1,8 @@
-proposal_id,mode,symbol,method,proposed_at,status,closed_at,net_pnl_jpy,entry_notional_jpy,holding_days
+proposal_id,mode,symbol,method,proposed_at,status,closed_at,net_pnl_jpy,entry_notional_jpy,holding_days,verification_stage,reason,verification_source,evaluation
+"20261212-0959-5803-day-price-short","daytrade","5803","independent_price_breakdown","2026-12-12T09:59:26+09:00","expired","","","","","not_triggered","日中安値が発動水準を下回らず条件不成立","https://s.kabutan.jp/stocks/5803/historical_prices/daily/","未約定のため売買損益なし。戦略の優劣は未判定"
+"20261212-1258-5803-day-price-long","daytrade","5803","independent_price_breakout","2026-12-12T12:58:40+09:00","expired","","","","","not_triggered","日中高値が発動水準未満","https://s.kabutan.jp/stocks/5803/historical_prices/daily/","未約定のため売買損益なし。戦略の優劣は未判定"
+"20261212-1601-5803-swing-vwap","swing","5803","independent_prior_vwap_reclaim","2026-12-12T16:01:43+09:00","unknown","","","","","data_missing","価格範囲は到達。5分足終値と次足始値が未取得","https://s.kabutan.jp/stocks/5803/historical_prices/daily/","追加検証が必要"
+"20261212-1659-n225-day-price-short","daytrade","N225","independent_price_breakdown","2026-12-12T16:59:03+09:00","expired","","","","","not_triggered","保存済み分足の注文有効時間を照合し発動条件不成立","data/1m/2026-12-14.csv","未約定のため売買損益なし。戦略の優劣は未判定"
+"2026-12-12-1858-xauusd-breakout","daytrade","XAUUSD","independent_previous_day_high_breakout_unvalidated","2026-12-12T18:58:38+09:00","pending","","","","","data_missing","指定配信元の5分足未取得。注文期限前","","追加検証が必要"
+"20261213-0203-5803-ma5-rejection","daytrade","5803","independent_ma5_rejection_unvalidated","2026-12-13T02:03:23+09:00","expired","","","","","not_triggered","日中高値が反落前提の水準未満","https://s.kabutan.jp/stocks/5803/historical_prices/daily/","未約定のため売買損益なし。戦略の優劣は未判定"
+"20261213-0658-5803-day-vwap-reclaim","daytrade","5803","independent_prior_vwap_reclaim_day_unvalidated","2026-12-13T06:58:00+09:00","unknown","","","","","data_missing","価格範囲は到達。5分足と利用許諾の確認が未完了","https://s.kabutan.jp/stocks/5803/historical_prices/daily/","追加検証が必要"
