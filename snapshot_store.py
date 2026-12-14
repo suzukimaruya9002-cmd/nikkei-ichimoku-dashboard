@@ -16,6 +16,9 @@ class SnapshotStore:
         self.path = self.directory / "snapshots.sqlite3"
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS snapshots (key TEXT PRIMARY KEY, fetched TEXT NOT NULL, payload TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS snapshot_history (key TEXT NOT NULL, fetched_ns INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(key, fetched_ns))")
+            for key, fetched, payload in db.execute("SELECT key, fetched, payload FROM snapshots"):
+                db.execute("INSERT OR IGNORE INTO snapshot_history VALUES (?, ?, ?)", (key, pd.Timestamp(fetched).value, payload))
 
     def connect(self):
         return sqlite3.connect(self.path)
@@ -32,8 +35,8 @@ class SnapshotStore:
             finalized=batch.finalized_at.isoformat(), adjustment=batch.adjustment,
             columns=list(bars.columns), values=bars.to_numpy().tolist()), allow_nan=False)
         with self.connect() as db:
-            cursor = db.execute("INSERT INTO snapshots VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET fetched=excluded.fetched,payload=excluded.payload WHERE excluded.fetched > snapshots.fetched",
-                                (self.key(request), fetched, payload))
+            cursor = db.execute("INSERT OR IGNORE INTO snapshot_history VALUES (?, ?, ?)",
+                                (self.key(request), batch.fetched_at.value, payload))
             return cursor.rowcount == 1
 
     def read(self, request, as_of):
@@ -41,7 +44,7 @@ class SnapshotStore:
         if pd.isna(now) or now.tzinfo is None:
             raise ValueError("timezone required")
         with self.connect() as db:
-            row = db.execute("SELECT payload FROM snapshots WHERE key=?", (self.key(request),)).fetchone()
+            row = db.execute("SELECT payload FROM snapshot_history WHERE key=? AND fetched_ns<=? ORDER BY fetched_ns DESC LIMIT 1", (self.key(request), now.value)).fetchone()
         if row is None:
             return None
         p = json.loads(row[0])
