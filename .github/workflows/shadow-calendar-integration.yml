@@ -1,0 +1,20 @@
+name: Shadow calendar integration
+on:
+  push:
+    branches: [data-platform-v2]
+permissions:
+  contents: read
+jobs:
+  calendar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        pandas: ['2.2.3', '2.3.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pandas==${{ matrix.pandas }} exchange-calendars==4.13.1
+      - run: python -m unittest -v test_data_platform test_exchange_calendar_live
