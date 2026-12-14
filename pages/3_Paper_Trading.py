@@ -12,8 +12,15 @@ errors = []
 for path in sorted((root / "paper_orders").glob("*.json")):
     try:
         row = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(row, dict) or not row.get("proposal_id"):
+        if not isinstance(row, dict):
+            raise ValueError("invalid order")
+        for new, old in {"proposal_id":"id","proposed_at":"registered_at","direction":"side","expires_at":"expires","force_exit":"force_close","round_trip_cost_jpy":"fee_jpy","min_fill":"entry_min","max_fill":"entry_max"}.items():
+            if not row.get(new) and old in row:
+                row[new] = row[old]
+        if not row.get("proposal_id"):
             raise ValueError("proposal_id missing")
+        row["mode"] = {"day":"daytrade"}.get(row.get("mode"),row.get("mode"))
+        row["direction"] = {"long":"buy","short":"sell"}.get(row.get("direction"),row.get("direction"))
         orders.append(row)
     except Exception:
         errors.append(path.name)
