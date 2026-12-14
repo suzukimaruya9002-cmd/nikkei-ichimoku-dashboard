@@ -123,6 +123,11 @@ for row in df.sort_values("proposed_at",ascending=False).to_dict("records"):
     pnl, pc = money(result.get("net_pnl_jpy") if row.get("status") in ("closed","settled","completed") else None,"未集計")
     hyp,hc = money(result.get("hypothetical_net_pnl_jpy"),"未検証")
     reason = result.get("reason",result.get("exit_reason"))
+    stage = {"data_missing":"データ未取得","not_verified":"検証未実施","save_pending":"保存未完了","not_triggered":"条件不成立","indeterminate":"判定不能","verified":"検証完了"}.get(result.get("verification_stage"),"原因未確認")
+    if not result:
+        stage = "結果ファイルに記録なし・原因未確認"
+    elif row.get("status") in ("closed","settled","completed") and pd.notna(pd.to_numeric(result.get("net_pnl_jpy"),errors="coerce")):
+        stage = "決済結果保存済み"
     unit = "円" if symbol in ("5803","4062","N225") else " USD" if symbol=="XAUUSD" else ""
     def quote(v):
         q=price(v)
@@ -135,12 +140,12 @@ for row in df.sort_values("proposed_at",ascending=False).to_dict("records"):
             html += line(label,stamp(row.get(key)))
         html += '</section><section><h4>② どのような売買を予定したか</h4><div class="pt-grid">'
         html += metric(side+"発動",quote(row.get("trigger")))+metric("損切り",quote(row.get("stop")),"#ef4444")+metric("利確",quote(row.get("target")),"#22c55e")
-        html += '</div></section><section><h4>③ 実際に売買できたか</h4><div class="pt-table">'
+        html += '</div></section><section><h4>③ 実際に売買できたか</h4>'+line("検証状況",stage)+'<div class="pt-table">'
         for label,value in [("約定日時",stamp(result.get("filled_at",result.get("entry_at")))),("約定価格",quote(result.get("entry_price",result.get("fill_price")))),("決済日時",stamp(result.get("closed_at"))),("決済価格",quote(result.get("exit_price"))),("判定理由",val(reason,"検証記録なし")),("最終検証",stamp(result.get("checked_at")))]:
-            html += line(label,value)
+            html += line(label, "結果未保存・原因未確認" if not result and value in ("未記録","検証記録なし") else "結果項目なし・原因未確認" if value in ("未記録","検証記録なし") else value)
         html += '</div></section><section><h4>④ 利益が出たか</h4><div class="pt-grid two">'+metric("確定損益",pnl,pc)+metric("仮定損益（実績外）",hyp,hc)+'</div>'
         html += line("仮定損益の基準",val(result.get("hypothetical_basis")))+"</section>"
-        html += '<section><h4>⑤ 戦略の評価・改善点</h4>'+val(result.get("evaluation"),"検証待ち")+line("検証出典",val(result.get("verification_source")))+"</section></div>"
+        html += '<section><h4>⑤ 戦略の評価・改善点</h4>'+val(result.get("evaluation"),"評価結果なし（検証実施の有無は未確認）")+line("検証出典",val(result.get("verification_source"),"出典記録なし・取得状況不明"))+"</section></div>"
         st.markdown(html,unsafe_allow_html=True)
         with st.expander("注文条件・詳細"):
             st.json({k:v for k,v in row.items() if k not in {"source","source_bar"}})
