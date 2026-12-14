@@ -51,6 +51,12 @@ def validate(request, batch):
         raise ValueError("invalid OHLC")
     if (v.High < v[["Open","Low","Close"]].max(axis=1)).any() or (v.Low > v[["Open","High","Close"]].min(axis=1)).any():
         raise ValueError("OHLC order")
+    # Preserve optional volume; absence is not equivalent to zero volume.
+    if "Volume" in x.columns:
+        volume = pd.to_numeric(x["Volume"], errors="raise")
+        if not np.isfinite(volume.to_numpy(dtype=float)).all() or (volume < 0).any():
+            raise ValueError("invalid volume")
+        v["Volume"] = volume
     return v.copy()
 
 def acquire(request, provider):
