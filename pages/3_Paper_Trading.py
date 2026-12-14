@@ -90,41 +90,57 @@ def price(value):
 def stamp(value):
     t = pd.to_datetime(value, errors="coerce", utc=True)
     return t.tz_convert("Asia/Tokyo").strftime("%m/%d %H:%M JST") if pd.notna(t) else "未記録"
+from html import escape
+def val(v, fallback="未記録"):
+    return escape(str(v)) if v is not None and pd.notna(v) and str(v).strip() else fallback
+def line(label, value):
+    return f'<div class="pt-line"><span>{label}</span><strong>{value}</strong></div>'
+def metric(label, value, color="inherit"):
+    return f'<div><small>{label}</small><b style="color:{color}">{value}</b></div>'
+def money(v, fallback):
+    n = pd.to_numeric(v, errors="coerce")
+    return (f"{n:+,.0f} 円", "#22c55e" if n>0 else "#ef4444" if n<0 else "inherit") if pd.notna(n) else (fallback,"inherit")
+st.markdown("""<style>
+.pt-card{font-size:15px;line-height:1.55}
+.pt-card h4{font-size:17px;margin:0 0 12px;padding:0}
+.pt-card section{border-top:1px solid #8885;padding:16px 0}
+.pt-line{display:grid;grid-template-columns: 1fr 1.2fr;gap:12px;padding:8px 0;align-items:start}
+.pt-line span,.pt-card small{opacity:.72}
+.pt-line strong{text-align:right;font-weight:500;overflow-wrap:anywhere}
+.pt-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pt-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pt-grid small,.pt-grid b{display:block;overflow-wrap:anywhere}
+.pt-grid b{font-size:clamp(16px,4vw,24px);margin-top:5px}
+.pt-table .pt-line{border-bottom:1px solid #8884}
+</style>""",unsafe_allow_html=True)
 for row in df.sort_values("proposed_at",ascending=False).to_dict("records"):
     symbol = str(row.get("symbol",""))
     mode_label = {"daytrade":"デイトレ","swing":"スイング"}.get(row.get("mode"),"期間不明")
     side = {"buy":"買い","sell":"売り"}.get(row.get("direction"),"方向不明")
-    status = {"pending":"約定未確認","open":"保有中","closed":"決済済み","unknown":"判定不能","expired":"失効","cancelled":"取消"}.get(row.get("status"),str(row.get("status","未確認")))
+    status = {"pending":"約定未確認","open":"保有中","closed":"決済済み","settled":"決済済み","completed":"決済済み","unknown":"判定不能","expired":"失効","cancelled":"取消"}.get(row.get("status"),"未確認")
+    match = results[results["proposal_id"].eq(row["proposal_id"])] if "proposal_id" in results else pd.DataFrame()
+    result = match.iloc[-1].to_dict() if not match.empty else {}
+    pnl, pc = money(result.get("net_pnl_jpy") if row.get("status") in ("closed","settled","completed") else None,"未集計")
+    hyp,hc = money(result.get("hypothetical_net_pnl_jpy"),"未検証")
+    reason = result.get("reason",result.get("exit_reason"))
+    unit = "円" if symbol in ("5803","4062","N225") else " USD" if symbol=="XAUUSD" else ""
+    def quote(v):
+        q=price(v)
+        return q+unit if q!="未記録" else q
     with st.container(border=True):
         st.markdown("**"+names.get(symbol,symbol)+"｜"+mode_label+"・"+side+"**")
-        st.write(strategy_name(row.get("method","")))
-        st.write("**状態："+status+"**")
-        st.write("発動価格：**"+price(row.get("trigger"))+"**")
-        a,b=st.columns(2)
-        a.write("損切り："+price(row.get("stop")))
-        b.write("利確："+price(row.get("target")))
-        st.caption("登録："+str(row.get("proposed_at",""))[:16].replace("T"," ")+" JST")
-        st.write("売買開始予定："+stamp(row.get("active_from")))
-        st.write("新規注文期限："+stamp(row.get("expires_at")))
-        st.write("強制決済予定："+stamp(row.get("force_exit")))
-        match = results[results["proposal_id"].eq(row["proposal_id"])] if "proposal_id" in results else pd.DataFrame()
-        result = match.iloc[-1].to_dict() if not match.empty else {}
-        st.markdown("**実行・検証結果**")
-        st.write("約定日時："+stamp(result.get("filled_at",result.get("entry_at"))))
-        st.write("約定価格："+price(result.get("entry_price",result.get("fill_price"))))
-        st.write("決済日時："+stamp(result.get("closed_at")))
-        st.write("決済価格："+price(result.get("exit_price")))
-        reason = result.get("reason",result.get("exit_reason"))
-        st.write("判定理由："+(str(reason) if pd.notna(reason) and reason else "検証記録なし（条件不成立とは区別）"))
-        st.write("最終検証："+stamp(result.get("checked_at")))
-        if not match.empty and row.get("status") == "closed" and "net_pnl_jpy" in match and pd.notna(pd.to_numeric(match.iloc[-1]["net_pnl_jpy"],errors="coerce")):
-            st.write("確定純損益：",f'{float(match.iloc[-1]["net_pnl_jpy"]):+,.0f} 円')
-        else:
-            st.caption("確定損益：未集計")
-        hypothetical = pd.to_numeric(result.get("hypothetical_net_pnl_jpy"),errors="coerce")
-        st.write("仮定損益（実績外）："+(f"{hypothetical:+,.0f} 円" if pd.notna(hypothetical) else "未検証"))
-        st.caption("仮定損益の基準："+str(result.get("hypothetical_basis") or "未記録"))
-        st.write("戦略評価："+str(result.get("evaluation") or "検証待ち"))
-        st.caption("検証出典："+str(result.get("verification_source") or "未記録"))
+        st.write(strategy_name(row.get("method",""))+" ｜ "+status)
+        html = '<div class="pt-card"><section><h4>① いつ売買しようとしたか</h4>'
+        for label,key in [("戦略提案","proposed_at"),("売買開始予定","active_from"),("注文期限","expires_at"),("強制決済予定","force_exit")]:
+            html += line(label,stamp(row.get(key)))
+        html += '</section><section><h4>② どのような売買を予定したか</h4><div class="pt-grid">'
+        html += metric(side+"発動",quote(row.get("trigger")))+metric("損切り",quote(row.get("stop")),"#ef4444")+metric("利確",quote(row.get("target")),"#22c55e")
+        html += '</div></section><section><h4>③ 実際に売買できたか</h4><div class="pt-table">'
+        for label,value in [("約定日時",stamp(result.get("filled_at",result.get("entry_at")))),("約定価格",quote(result.get("entry_price",result.get("fill_price")))),("決済日時",stamp(result.get("closed_at"))),("決済価格",quote(result.get("exit_price"))),("判定理由",val(reason,"検証記録なし")),("最終検証",stamp(result.get("checked_at")))]:
+            html += line(label,value)
+        html += '</div></section><section><h4>④ 利益が出たか</h4><div class="pt-grid two">'+metric("確定損益",pnl,pc)+metric("仮定損益（実績外）",hyp,hc)+'</div>'
+        html += line("仮定損益の基準",val(result.get("hypothetical_basis")))+"</section>"
+        html += '<section><h4>⑤ 戦略の評価・改善点</h4>'+val(result.get("evaluation"),"検証待ち")+line("検証出典",val(result.get("verification_source")))+"</section></div>"
+        st.markdown(html,unsafe_allow_html=True)
         with st.expander("注文条件・詳細"):
             st.json({k:v for k,v in row.items() if k not in {"source","source_bar"}})
