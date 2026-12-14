@@ -28,7 +28,7 @@ class TestFallback(unittest.TestCase):
                         calls.append(self.name)
                         if self.mode == "error":
                             raise RuntimeError("synthetic secret")
-                        return Batch(bars, "wrong" if self.mode=="wrong" else self.name,
+                        return Batch(bars, "unexpected-source" if self.mode=="wrong" else self.name,
                                      now+pd.Timedelta(seconds=1) if self.mode=="future" else now,
                                      idx[-1], "raw")
                 def entry(name, mode, permission="test-only", market="JP"):
