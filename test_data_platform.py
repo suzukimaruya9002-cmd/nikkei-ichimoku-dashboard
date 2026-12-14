@@ -31,6 +31,26 @@ class TestContract(unittest.TestCase):
                     with self.assertRaises(ValueError): acquire(req,Fake())
 
 
+class TestVolume(unittest.TestCase):
+    def test_optional_volume(self):
+        idx = pd.date_range("2026-12-11", periods=2, freq="min", tz="UTC")
+        req = Request("JP", "synthetic", "1m", idx, "raw")
+        bars = pd.DataFrame({"Open":[10,11], "High":[12,13], "Low":[9,10],
+                             "Close":[11,12], "Volume":["0","100"]}, index=idx)
+        batch = Batch(bars, "synthetic", idx[-1], idx[-1], "raw")
+        class Fake:
+            def intraday(self, r):
+                return batch
+        self.assertEqual(acquire(req, Fake()).bars.Volume.tolist(), [0,100])
+        for bad in ("-1", "inf", None):
+            batch.bars = bars.copy()
+            batch.bars.loc[idx[0], "Volume"] = bad
+            with self.assertRaises(ValueError):
+                acquire(req, Fake())
+        batch.bars = bars.drop(columns="Volume")
+        self.assertNotIn("Volume", acquire(req, Fake()).bars.columns)
+
+
 class TestSessions(unittest.TestCase):
     def test_japan_break_and_delay(self):
         sessions=[("2026-12-11 09:00+09:00","2026-12-11 11:30+09:00"),
