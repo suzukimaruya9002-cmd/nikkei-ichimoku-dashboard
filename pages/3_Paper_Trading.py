@@ -3,7 +3,8 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="仮想売買", layout="wide")
+if not globals().get("EMBEDDED"):
+    st.set_page_config(page_title="仮想売買", layout="wide")
 st.title("仮想売買")
 root = Path(__file__).resolve().parents[1] / "data"
 orders = []
