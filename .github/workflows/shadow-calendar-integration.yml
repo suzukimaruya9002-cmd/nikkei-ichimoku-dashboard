@@ -17,4 +17,4 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install pandas==${{ matrix.pandas }} exchange-calendars==4.13.1
-      - run: python -m unittest -v test_data_platform test_exchange_calendar_live
+      - run: python -m unittest -v test_data_platform test_exchange_calendar_live test_snapshot_store
