@@ -74,10 +74,38 @@ if len(closed) and {"closed_at","method","symbol","mode"}.issubset(closed.column
 else:
     st.info("確定決済データがないため、損益グラフ・最大DDは未集計です。")
 st.subheader("注文履歴")
-st.caption("pending は保存時の状態。期限経過だけで約定・失効を確定しません。")
-labels = {"symbol":"銘柄","mode":"期間","method":"戦略","direction":"方向","status":"状態","trigger":"発動価格","stop":"損切り","target":"利確","quantity":"数量","capital_jpy":"登録時資金","proposed_at":"登録日時","expires_at":"失効期限"}
-cols = [c for c in labels if c in df.columns]
-st.dataframe(df.sort_values("proposed_at",ascending=False) [cols].rename(columns=labels) if "proposed_at" in df else df[cols].rename(columns=labels),use_container_width=True,hide_index=True)
-for row in df.to_dict("records"):
-    with st.expander(str(row.get("symbol",""))+" / "+str(row.get("proposal_id",""))):
-        st.json({k: v for k,v in row.items() if k not in {"source","source_bar"}})
+st.caption("保存時の注文状態を表示。約定・決済未確認の注文は損益に含めません。")
+names = {"5803":"フジクラ","4062":"イビデン","N225":"日経平均","XAUUSD":"ゴールド","GOLD":"ゴールド"}
+def strategy_name(value):
+    value = str(value)
+    for token, label in [("vwap_reclaim","VWAP回復"),("ma5_rejection","5日移動平均で反落"),("breakdown","安値・支持線割れ"),("breakout","高値・抵抗線突破"),("ich","一目均衡表")]:
+        if token in value.lower():
+            return label
+    return value
+def price(value):
+    try:
+        return f"{float(value):,.2f}".rstrip("0").rstrip(".") if "." in f"{float(value):,.2f}" else str(value)
+    except (ValueError, TypeError):
+        return "未記録"
+for row in df.sort_values("proposed_at",ascending=False).to_dict("records"):
+    symbol = str(row.get("symbol",""))
+    mode_label = {"daytrade":"デイトレ","swing":"スイング"}.get(row.get("mode"),"期間不明")
+    side = {"buy":"買い","sell":"売り"}.get(row.get("direction"),"方向不明")
+    status = {"pending":"約定未確認","open":"保有中","closed":"決済済み","unknown":"判定不能","expired":"失効","cancelled":"取消"}.get(row.get("status"),str(row.get("status","未確認")))
+    with st.container(border=True):
+        st.markdown("**"+names.get(symbol,symbol)+"｜"+mode_label+"・"+side+"**")
+        st.write(strategy_name(row.get("method","")))
+        st.caption("状態："+status)
+        st.write("発動価格：**"+price(row.get("trigger"))+"**")
+        a,b=st.columns(2)
+        a.write("損切り："+price(row.get("stop")))
+        b.write("利確："+price(row.get("target")))
+        st.caption("登録："+str(row.get("proposed_at",""))[:16].replace("T"," ")+" JST")
+        st.caption("期限："+str(row.get("expires_at",""))[:16].replace("T"," ")+" JST")
+        match = results[results["proposal_id"].eq(row["proposal_id"])] if "proposal_id" in results else pd.DataFrame()
+        if not match.empty and row.get("status") == "closed" and "net_pnl_jpy" in match and pd.notna(pd.to_numeric(match.iloc[-1]["net_pnl_jpy"],errors="coerce")):
+            st.write("確定純損益：",f'{float(match.iloc[-1]["net_pnl_jpy"]):+,.0f} 円')
+        else:
+            st.caption("確定損益：未集計")
+        with st.expander("注文条件・詳細"):
+            st.json({k:v for k,v in row.items() if k not in {"source","source_bar"}})
