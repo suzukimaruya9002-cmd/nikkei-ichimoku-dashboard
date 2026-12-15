@@ -38,5 +38,32 @@ class DailyAdapterTests(unittest.TestCase):
             self.acquire(Request("JP","^N225","1m",self.expected,"raw"))
         self.assertEqual(self.calls, [])
 
+class ConfirmedDailyTests(DailyAdapterTests):
+    def confirmed(self, *, official=True, close=105., observed=None):
+        from finality_validator import FinalityEvidence
+        from daily_date_adapter import acquire_confirmed_daily
+        bars = self.raw.copy()
+        bars.index = self.expected
+        bars["Close"] = close
+        evidence = FinalityEvidence("synthetic-authority", "JP", "^N225", "raw",
+                                    self.expected[0] + pd.Timedelta("20min"),
+                                    observed if observed is not None else self.now,
+                                    official, bars)
+        return acquire_confirmed_daily(self.request, self.history, evidence=evidence,
+                    source="synthetic", timezone="Asia/Tokyo", as_of=self.now,
+                    publication_delay="15min", clock=lambda:self.now)
+    def test_confirmed(self):
+        self.assertEqual(self.confirmed().finalized_at,
+                         self.expected[0] + pd.Timedelta("20min"))
+    def test_unconfirmed(self):
+        with self.assertRaises(ValueError):
+            self.confirmed(official=False)
+    def test_disagreement(self):
+        with self.assertRaises(ValueError):
+            self.confirmed(close=106.)
+    def test_future_evidence(self):
+        with self.assertRaises(ValueError):
+            self.confirmed(observed=self.now + pd.Timedelta("1min"))
+
 if __name__ == "__main__":
     unittest.main()
