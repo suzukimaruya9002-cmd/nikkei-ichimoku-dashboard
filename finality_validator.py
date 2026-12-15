@@ -1,6 +1,7 @@
 """Independent finality gate; no network or market data persistence."""
 from dataclasses import dataclass
 import pandas as pd
+import numpy as np
 
 @dataclass(frozen=True)
 class FinalityEvidence:
@@ -39,6 +40,6 @@ def require_finality(request, batch, evidence, as_of):
         raise ValueError("session mismatch")
     left = batch.bars[cols].astype(float)
     right = evidence.bars[cols].astype(float)
-    if left.isna().any().any() or right.isna().any().any() or not left.equals(right):
+    if not np.isfinite(left.to_numpy()).all() or not np.isfinite(right.to_numpy()).all() or not left.equals(right):
         raise ValueError("OHLC evidence mismatch")
     return confirmed
