@@ -1,0 +1,61 @@
+import tempfile
+import unittest
+import pandas as pd
+from data_platform import Request
+from finality_validator import FinalityEvidence
+from confirmed_snapshot import acquire_and_store
+from snapshot_store import SnapshotStore
+
+class ConfirmedSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = SnapshotStore(self.tmp.name)
+        self.expected = pd.DatetimeIndex(["2026-12-14 06:30"], tz="UTC")
+        self.request = Request("JP", "^N225", "1d", self.expected, "raw")
+        self.now = pd.Timestamp("2026-12-14 07:00", tz="UTC")
+        self.raw = pd.DataFrame({"Open":[100.], "High":[110.], "Low":[90.], "Close":[105.]}, index=pd.DatetimeIndex(["2026-12-14"], tz="Asia/Tokyo"))
+
+    def acquire(self, official=True, close=105., observed=None):
+        bars = self.raw.copy()
+        bars.index = self.expected
+        bars["Close"] = close
+        evidence = FinalityEvidence("synthetic-authority", "JP", "^N225", "raw",
+            self.expected[0] + pd.Timedelta("20min"),
+            self.now if observed is None else observed, official, bars)
+        return acquire_and_store(self.request, lambda *a, **k: self.raw,
+            store=self.store, evidence=evidence, source="synthetic",
+            timezone="Asia/Tokyo", as_of=self.now, publication_delay="15min",
+            clock=lambda: self.now)
+
+    def test_roundtrip_reopen_and_idempotence(self):
+        batch, inserted = self.acquire()
+        self.assertTrue(inserted)
+        reopened = SnapshotStore(self.tmp.name).read(self.request, self.now)
+        pd.testing.assert_frame_equal(batch.bars, reopened.bars)
+        self.assertEqual(batch.source, reopened.source)
+        self.assertEqual(batch.finalized_at, reopened.finalized_at)
+        self.assertEqual(batch.fetched_at, reopened.fetched_at)
+        self.assertFalse(self.acquire()[1])
+
+    def test_unconfirmed_not_saved(self):
+        with self.assertRaises(ValueError):
+            self.acquire(official=False)
+        self.assertIsNone(self.store.read(self.request, self.now))
+
+    def test_disagreement_preserves_previous(self):
+        batch, _ = self.acquire()
+        self.now += pd.Timedelta("1min")
+        with self.assertRaises(ValueError):
+            self.acquire(close=106.)
+        pd.testing.assert_frame_equal(batch.bars, self.store.read(self.request, self.now).bars)
+
+    def test_future_read_and_evidence_rejected(self):
+        with self.assertRaises(ValueError):
+            self.acquire(observed=self.now + pd.Timedelta("1min"))
+        self.assertIsNone(self.store.read(self.request, self.now))
+        self.acquire()
+        self.assertIsNone(self.store.read(self.request, self.now - pd.Timedelta("1ns")))
+
+if __name__ == "__main__":
+    unittest.main()
