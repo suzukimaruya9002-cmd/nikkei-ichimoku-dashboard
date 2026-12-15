@@ -67,3 +67,53 @@ class SnapshotStore:
                 batch = Batch(frame, p["source"], fetched, pd.Timestamp(p["finalized"]), p["adjustment"])
                 return Batch(validate(request, batch), batch.source, batch.fetched_at, batch.finalized_at, batch.adjustment)
         return None
+
+
+class ConfirmedStore(SnapshotStore):
+    """Separate atomic evidence-bearing snapshots; never read ordinary history."""
+    def __init__(self, directory):
+        super().__init__(directory)
+        with self.connect() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS confirmed_history (key TEXT NOT NULL, available_ns INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(key, available_ns))")
+
+    def save_confirmed(self, request, batch, evidence, as_of):
+        from finality_validator import require_finality
+        confirmed = require_finality(request, batch, evidence, as_of)
+        bars = validate(request, batch)
+        if pd.Timestamp(batch.finalized_at) != confirmed:
+            raise ValueError("finality timestamp mismatch")
+        available = max(pd.Timestamp(batch.fetched_at), pd.Timestamp(evidence.observed_at))
+        payload = json.dumps(dict(source=batch.source, fetched=batch.fetched_at.isoformat(),
+            finalized=confirmed.isoformat(), adjustment=batch.adjustment,
+            columns=list(bars.columns), values=bars.to_numpy().tolist(),
+            evidence_source=evidence.source, evidence_observed=pd.Timestamp(evidence.observed_at).isoformat(),
+            evidence_values=evidence.bars[["Open","High","Low","Close"]].astype(float).to_numpy().tolist()), allow_nan=False)
+        with self.connect() as db:
+            cursor = db.execute("INSERT OR IGNORE INTO confirmed_history VALUES (?, ?, ?)",
+                                (self.key(request), available.value, payload))
+            if cursor.rowcount == 0:
+                existing = db.execute("SELECT payload FROM confirmed_history WHERE key=? AND available_ns=?",
+                                      (self.key(request), available.value)).fetchone()
+                if existing[0] != payload:
+                    raise ValueError("conflicting confirmed snapshot")
+            return cursor.rowcount == 1
+
+    def read_confirmed(self, request, as_of):
+        from finality_validator import FinalityEvidence, require_finality
+        now = pd.Timestamp(as_of)
+        if pd.isna(now) or now.tzinfo is None:
+            raise ValueError("timezone required")
+        with self.connect() as db:
+            row = db.execute("SELECT payload FROM confirmed_history WHERE key=? AND available_ns<=? ORDER BY available_ns DESC LIMIT 1",
+                             (self.key(request), now.value)).fetchone()
+        if row is None:
+            return None
+        p = json.loads(row[0])
+        bars = pd.DataFrame(p["values"], columns=p["columns"], index=request.expected)
+        batch = Batch(bars, p["source"], pd.Timestamp(p["fetched"]), pd.Timestamp(p["finalized"]), p["adjustment"])
+        evidence = FinalityEvidence(p["evidence_source"], request.market, request.symbol,
+            request.adjustment, p["finalized"], p["evidence_observed"], True,
+            pd.DataFrame(p["evidence_values"], columns=["Open","High","Low","Close"], index=request.expected))
+        require_finality(request, batch, evidence, now)
+        validate(request, batch)
+        return batch, evidence
