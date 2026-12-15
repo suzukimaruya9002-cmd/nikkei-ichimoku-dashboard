@@ -52,5 +52,14 @@ class FinalityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(replace(self.evidence, bars=bars))
 
+    def test_matching_infinite_close(self):
+        for value in (float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                bars = self.batch.bars.copy()
+                bars["Close"] = value
+                with self.assertRaises(ValueError):
+                    self.check(replace(self.evidence, bars=bars.copy()),
+                        batch=SimpleNamespace(bars=bars, fetched_at=self.cutoff))
+
 if __name__ == "__main__":
     unittest.main()
