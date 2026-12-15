@@ -1,0 +1,42 @@
+import unittest
+import pandas as pd
+from data_platform import Request
+from daily_date_adapter import acquire_daily
+
+class DailyAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.expected = pd.DatetimeIndex(["2026-12-14 06:30"], tz="UTC")
+        self.request = Request("JP", "^N225", "1d", self.expected, "raw")
+        self.now = pd.Timestamp("2026-12-14 07:00", tz="UTC")
+        self.raw = pd.DataFrame({"Open":[100.], "High":[110.], "Low":[90.], "Close":[105.]}, index=pd.DatetimeIndex(["2026-12-14"], tz="Asia/Tokyo"))
+        self.calls = []
+    def history(self, symbol, **kwargs):
+        self.calls.append((symbol, kwargs))
+        return self.raw
+    def acquire(self, request=None):
+        return acquire_daily(request or self.request, self.history, source="synthetic", timezone="Asia/Tokyo", as_of=self.now, publication_delay="15min", clock=lambda:self.now)
+    def test_direct_dates(self):
+        batch = self.acquire()
+        self.assertEqual(self.calls, [("^N225", {"start":"2026-12-14","end":"2026-12-15","adjustment":"raw"})])
+        self.assertTrue(batch.bars.index.equals(self.expected))
+        self.assertEqual(batch.bars.Close.iloc[0],105.)
+    def test_unpublished_no_request(self):
+        self.now = self.expected[0]
+        with self.assertRaises(ValueError):
+            self.acquire()
+        self.assertEqual(self.calls, [])
+    def test_missing_close(self):
+        self.raw.loc[:, "Close"] = float("nan")
+        with self.assertRaises(ValueError):
+            self.acquire()
+    def test_wrong_date(self):
+        self.raw.index = self.raw.index - pd.Timedelta(days=1)
+        with self.assertRaises(ValueError):
+            self.acquire()
+    def test_intraday_rejected(self):
+        with self.assertRaises(ValueError):
+            self.acquire(Request("JP","^N225","1m",self.expected,"raw"))
+        self.assertEqual(self.calls, [])
+
+if __name__ == "__main__":
+    unittest.main()
