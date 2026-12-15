@@ -36,3 +36,22 @@ def acquire_daily(request, history, *, source, timezone, as_of,
     fetched = pd.Timestamp(clock())
     batch = Batch(bars, source, fetched, finalized, request.adjustment)
     return Batch(validate(request, batch), source, fetched, finalized, request.adjustment)
+
+
+def acquire_confirmed_daily(request, history, *, evidence, source, timezone,
+                            as_of, publication_delay, clock):
+    """Strict shadow path. Evidence must come from an authorized provider.
+
+    The legacy adapter remains available for comparison only. The publication
+    delay is an eligibility threshold, not proof of finality.
+    """
+    from finality_validator import require_finality
+    batch = acquire_daily(request, history, source=source, timezone=timezone,
+                          as_of=as_of, publication_delay=publication_delay,
+                          clock=clock)
+    confirmed = require_finality(request, batch, evidence, as_of)
+    # Availability requires both the prices and the evidence to be observed.
+    available = max(batch.fetched_at, pd.Timestamp(evidence.observed_at))
+    result = Batch(batch.bars, batch.source, available, confirmed, batch.adjustment)
+    return Batch(validate(request, result), result.source, result.fetched_at,
+                 result.finalized_at, result.adjustment)
