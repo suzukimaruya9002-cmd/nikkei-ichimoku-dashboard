@@ -130,5 +130,35 @@ class StrictConfirmedSnapshotTests(ConfirmedSnapshotTests):
         store.save(self.request, batch)
         self.assertIsNone(store.read_confirmed(self.request, self.now))
 
+class AuthorizedSnapshotTests(StrictConfirmedSnapshotTests):
+    def test_authorized_roundtrip_and_denial(self):
+        from confirmed_snapshot import acquire_authorized_and_store
+        from source_policy import SourceGrant
+        from unittest.mock import Mock
+        bars = self.raw.copy()
+        bars.index = self.expected
+        evidence = FinalityEvidence("synthetic-authority", "JP", "^N225", "raw",
+            self.expected[0] + pd.Timedelta("20min"), self.now, True, bars)
+        loader = Mock(return_value=evidence)
+        history = Mock(return_value=self.raw)
+        def run(grants):
+            return acquire_authorized_and_store(self.request, history, loader,
+                store=self.store, grants=grants, source="synthetic",
+                evidence_source="synthetic-authority", timezone="Asia/Tokyo",
+                as_of=self.now, publication_delay="15min", clock=lambda: self.now)
+        with self.assertRaises(PermissionError):
+            run([])
+        loader.assert_not_called()
+        history.assert_not_called()
+        self.assertIsNone(self.store.read_confirmed(self.request, self.now))
+        grants = [SourceGrant(src, "JP", purpose, "synthetic terms",
+                   self.now.date(), True) for src, purpose in
+                  [("synthetic", "history"), ("synthetic-authority", "finality")]]
+        batch, inserted = run(grants)
+        self.assertTrue(inserted)
+        pd.testing.assert_frame_equal(batch.bars,
+            ConfirmedStore(self.tmp.name).read_confirmed(self.request, self.now)[0].bars)
+
+
 if __name__ == "__main__":
     unittest.main()
