@@ -14,11 +14,11 @@ class SourcePolicyTests(unittest.TestCase):
             SourceGrant("feed", "JP", "history", "synthetic terms", date(2030,1,1), True),
             SourceGrant("official", "JP", "finality", "synthetic terms", date(2030,1,1), True),
         ]
-    def acquire(self, grants):
+    def acquire(self, grants, clock=None):
         return acquire_authorized_daily(self.request, self.history, self.evidence,
             grants=grants, source="feed", evidence_source="official",
             timezone="Asia/Tokyo", as_of="2026-12-16T17:00:00+09:00",
-            publication_delay="30min", clock=Mock())
+            publication_delay="30min", clock=clock or Mock(return_value="2026-12-17T00:57:00+09:00"))
     def test_missing_grants_block_both_callbacks(self):
         for grants in ([], self.grants[:1], self.grants[1:]):
             with self.subTest(grants=grants):
@@ -38,6 +38,13 @@ class SourcePolicyTests(unittest.TestCase):
                     self.acquire([grant,self.grants[1]])
                 self.history.assert_not_called()
                 self.evidence.assert_not_called()
+    def test_expired_at_actual_acquisition_blocks_callbacks(self):
+        grant = SourceGrant("feed", "JP", "history", "terms", date(2026,12,16), True)
+        with self.assertRaises(PermissionError):
+            self.acquire([grant, self.grants[1]])
+        self.history.assert_not_called()
+        self.evidence.assert_not_called()
+
     def test_wrong_evidence_source_blocks_history(self):
         self.evidence.return_value = SimpleNamespace(source="other")
         with self.assertRaises(ValueError):
