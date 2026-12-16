@@ -2,8 +2,10 @@
 from daily_date_adapter import acquire_confirmed_daily
 
 def acquire_and_store(request, history, *, store, evidence, source, timezone,
-                      as_of, publication_delay, clock):
+                      as_of, publication_delay, clock, require_confirmed_store=True):
     """Reject invalid evidence before touching storage; return persisted readback."""
+    if require_confirmed_store and not all(callable(getattr(store, name, None)) for name in ('save_confirmed', 'read_confirmed')):
+        raise TypeError('confirmed storage required')
     batch = acquire_confirmed_daily(
         request, history, evidence=evidence, source=source, timezone=timezone,
         as_of=as_of, publication_delay=publication_delay, clock=clock)
