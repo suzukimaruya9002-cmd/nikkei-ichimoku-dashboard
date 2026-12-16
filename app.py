@@ -170,6 +170,7 @@ def normalize_jp_daily(frame):
 
 @st.cache_data(ttl=60,show_spinner=False)
 def swing_daily(sym):
+    import numpy as np
     if sym=="XAUUSD=X": return gold_candles("1d")
     now=pd.Timestamp.now(tz="Asia/Tokyo")
     expected=now.normalize() if now.hour>=16 else now.normalize()-pd.Timedelta(days=1)
