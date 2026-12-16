@@ -16,7 +16,7 @@ class ConfirmedSnapshotTests(unittest.TestCase):
         self.now = pd.Timestamp("2026-12-14 07:00", tz="UTC")
         self.raw = pd.DataFrame({"Open":[100.], "High":[110.], "Low":[90.], "Close":[105.]}, index=pd.DatetimeIndex(["2026-12-14"], tz="Asia/Tokyo"))
 
-    def acquire(self, official=True, close=105., observed=None):
+    def acquire(self, official=True, close=105., observed=None, strict=None):
         bars = self.raw.copy()
         bars.index = self.expected
         bars["Close"] = close
@@ -26,7 +26,13 @@ class ConfirmedSnapshotTests(unittest.TestCase):
         return acquire_and_store(self.request, lambda *a, **k: self.raw,
             store=self.store, evidence=evidence, source="synthetic",
             timezone="Asia/Tokyo", as_of=self.now, publication_delay="15min",
-            clock=lambda: self.now)
+            clock=lambda: self.now, require_confirmed_store=(isinstance(self.store, ConfirmedStore) if strict is None else strict))
+
+    def test_strict_rejects_legacy_store(self):
+        self.store = SnapshotStore(self.tmp.name)
+        with self.assertRaisesRegex(TypeError, 'confirmed storage required'):
+            self.acquire(strict=True)
+        self.assertIsNone(self.store.read(self.request, self.now))
 
     def test_roundtrip_reopen_and_idempotence(self):
         batch, inserted = self.acquire()
