@@ -97,6 +97,31 @@ class StrictConfirmedSnapshotTests(ConfirmedSnapshotTests):
         self.acquire()
         self.assertIsNone(self.store.read_confirmed(self.request, self.now - pd.Timedelta("1ns")))
 
+    def test_two_matching_provisional_sources_do_not_override_authority(self):
+        # Synthetic prices: agreement between mirrors is not finality.
+        self.store = ConfirmedStore(self.tmp.name)
+        official = self.raw.copy()
+        official.index = self.expected
+        official["High"] = 115.
+        official["Close"] = 112.
+        evidence = FinalityEvidence("synthetic-authority", "JP", "^N225", "raw",
+            self.expected[0] + pd.Timedelta("20min"), self.now, True, official)
+        for source in ("mirror-a", "mirror-b"):
+            with self.assertRaisesRegex(ValueError, "OHLC evidence mismatch"):
+                acquire_and_store(self.request, lambda *a, **k: self.raw,
+                    store=self.store, evidence=evidence, source=source,
+                    timezone="Asia/Tokyo", as_of=self.now, publication_delay="15min",
+                    clock=lambda: self.now)
+        self.assertIsNone(self.store.read_confirmed(self.request, self.now))
+        corrected = official.copy()
+        corrected.index = self.raw.index
+        batch, inserted = acquire_and_store(self.request, lambda *a, **k: corrected,
+            store=self.store, evidence=evidence, source="authorized-corrected",
+            timezone="Asia/Tokyo", as_of=self.now, publication_delay="15min",
+            clock=lambda: self.now)
+        self.assertTrue(inserted)
+        self.assertEqual(batch.bars["Close"].iloc[0], 112.)
+
     def test_ordinary_history_is_not_confirmed(self):
         batch, _ = self.acquire()
         other = tempfile.TemporaryDirectory()
