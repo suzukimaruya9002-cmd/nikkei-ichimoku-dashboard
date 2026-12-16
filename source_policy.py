@@ -34,13 +34,21 @@ def acquire_authorized_daily(request, history, evidence_loader, *, grants,
     cutoff = pd.Timestamp(as_of)
     if pd.isna(cutoff) or cutoff.tzinfo is None:
         raise ValueError("timezone-aware cutoff required")
-    today = cutoff.tz_convert(timezone).date()
+    def check_grants():
+        actual = pd.Timestamp(clock())
+        if pd.isna(actual) or actual.tzinfo is None:
+            raise ValueError("timezone-aware acquisition clock required")
+        today = actual.tz_convert(timezone).date()
+        require_grant(grants, source, request.market, "history", today)
+        require_grant(grants, evidence_source, request.market, "finality", today)
     grants = tuple(grants)
-    require_grant(grants, source, request.market, "history", today)
-    require_grant(grants, evidence_source, request.market, "finality", today)
+    check_grants()
     evidence = evidence_loader(request)
     if evidence.source != evidence_source:
         raise ValueError("unexpected evidence provider")
+    def authorized_history(*args, **kwargs):
+        check_grants()
+        return history(*args, **kwargs)
     return acquire_confirmed_daily(
-        request, history, evidence=evidence, source=source, timezone=timezone,
+        request, authorized_history, evidence=evidence, source=source, timezone=timezone,
         as_of=as_of, publication_delay=publication_delay, clock=clock)
