@@ -4,7 +4,7 @@ import pandas as pd
 from data_platform import Request
 from finality_validator import FinalityEvidence
 from confirmed_snapshot import acquire_and_store
-from snapshot_store import SnapshotStore
+from snapshot_store import SnapshotStore, ConfirmedStore
 
 class ConfirmedSnapshotTests(unittest.TestCase):
     def setUp(self):
@@ -56,6 +56,48 @@ class ConfirmedSnapshotTests(unittest.TestCase):
         self.assertIsNone(self.store.read(self.request, self.now))
         self.acquire()
         self.assertIsNone(self.store.read(self.request, self.now - pd.Timedelta("1ns")))
+
+class StrictConfirmedSnapshotTests(ConfirmedSnapshotTests):
+    def setUp(self):
+        super().setUp()
+        self.store = ConfirmedStore(self.tmp.name)
+
+    def test_roundtrip_reopen_and_idempotence(self):
+        batch, inserted = self.acquire()
+        self.assertTrue(inserted)
+        reopened, evidence = ConfirmedStore(self.tmp.name).read_confirmed(self.request, self.now)
+        pd.testing.assert_frame_equal(batch.bars, reopened.bars)
+        self.assertEqual(evidence.source, "synthetic-authority")
+        self.assertEqual(pd.Timestamp(evidence.observed_at), self.now)
+        self.assertIsNone(self.store.read(self.request, self.now))
+        self.assertFalse(self.acquire()[1])
+
+    def test_disagreement_preserves_previous(self):
+        batch, _ = self.acquire()
+        self.now += pd.Timedelta("1min")
+        with self.assertRaises(ValueError):
+            self.acquire(close=106.)
+        pd.testing.assert_frame_equal(batch.bars, self.store.read_confirmed(self.request, self.now)[0].bars)
+
+    def test_unconfirmed_not_saved(self):
+        with self.assertRaises(ValueError):
+            self.acquire(official=False)
+        self.assertIsNone(self.store.read_confirmed(self.request, self.now))
+
+    def test_future_read_and_evidence_rejected(self):
+        with self.assertRaises(ValueError):
+            self.acquire(observed=self.now + pd.Timedelta("1min"))
+        self.assertIsNone(self.store.read_confirmed(self.request, self.now))
+        self.acquire()
+        self.assertIsNone(self.store.read_confirmed(self.request, self.now - pd.Timedelta("1ns")))
+
+    def test_ordinary_history_is_not_confirmed(self):
+        batch, _ = self.acquire()
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        store = ConfirmedStore(other.name)
+        store.save(self.request, batch)
+        self.assertIsNone(store.read_confirmed(self.request, self.now))
 
 if __name__ == "__main__":
     unittest.main()
