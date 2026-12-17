@@ -160,5 +160,34 @@ class AuthorizedSnapshotTests(StrictConfirmedSnapshotTests):
             ConfirmedStore(self.tmp.name).read_confirmed(self.request, self.now)[0].bars)
 
 
+    def test_backfill_preserves_existing_and_reports_missing(self):
+        from confirmed_snapshot import fill_confirmed_daily
+        from source_policy import SourceGrant
+        from unittest.mock import Mock
+        from dataclasses import replace
+        self.acquire()
+        self.now += pd.Timedelta(days=1)
+        request = replace(self.request, expected=self.expected.append(
+            self.expected + pd.Timedelta(days=1)))
+        history = Mock(side_effect=ValueError("missing close"))
+        def evidence(req):
+            bars = self.raw.copy()
+            bars.index = req.expected
+            return FinalityEvidence("synthetic-authority", "JP", "^N225", "raw",
+                req.expected[0] + pd.Timedelta("20min"), self.now, True, bars)
+        grants = [SourceGrant(src, "JP", purpose, "synthetic terms",
+                   self.now.date(), True) for src, purpose in
+                  [("synthetic", "history"), ("synthetic-authority", "finality")]]
+        records, failures = fill_confirmed_daily(request, history, evidence,
+            store=self.store, grants=grants, source="synthetic",
+            evidence_source="synthetic-authority", timezone="Asia/Tokyo",
+            as_of=self.now, publication_delay="15min", clock=lambda: self.now)
+        self.assertEqual(list(records), [request.expected[0]])
+        self.assertEqual(failures, {request.expected[1]: "ValueError"})
+        history.assert_called_once()
+        self.assertEqual(history.call_args.kwargs["start"], "2026-12-15")
+        self.assertIsNotNone(self.store.read_confirmed(self.request, self.now))
+
+
 if __name__ == "__main__":
     unittest.main()
