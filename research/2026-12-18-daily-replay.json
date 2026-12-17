@@ -1,0 +1,23 @@
+{
+  "version": "b2794f4093e957018f9155ab02b92f2cd09131fb",
+  "source": "https://indexes.nikkei.co.jp/nkave/archives/data",
+  "index": "N225",
+  "period": [
+    "2026-12-01",
+    "2026-12-17"
+  ],
+  "sessions": 13,
+  "round_trip_points": 10,
+  "hold_sessions": 2,
+  "entry": "next open",
+  "exit": "second close",
+  "after_up": {
+    "n": 4,
+    "net_points": -1133.07
+  },
+  "after_down": {
+    "n": 4,
+    "net_points": -234.01
+  },
+  "status": "Exploratory, no holdout, no live or paper orders. Not for adoption."
+}
