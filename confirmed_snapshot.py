@@ -43,3 +43,44 @@ def acquire_authorized_and_store(request, history, evidence_loader, *, store,
         evidence_source=evidence_source, timezone=timezone, as_of=as_of,
         publication_delay=publication_delay, clock=clock)
     return _persist(request, batch, loaded[0], store, as_of)
+
+
+def fill_confirmed_daily(request, history, evidence_loader, *, store, grants,
+                         source, evidence_source, timezone, as_of,
+                         publication_delay, clock):
+    """Shadow backfill: retain individual evidence and provenance, never splice batches.
+
+    Returns (records, failures) keyed by session close. Missing sessions remain
+    explicit; callers must not treat partial coverage as a complete series.
+    """
+    from dataclasses import replace
+    import pandas as pd
+    expected = request.expected
+    if (request.interval != "1d" or not isinstance(expected, pd.DatetimeIndex)
+            or expected.tz is None or expected.hasnans or not len(expected)
+            or not expected.is_unique or not expected.is_monotonic_increasing):
+        raise ValueError("invalid daily request")
+    now = pd.Timestamp(as_of)
+    delay = pd.Timedelta(publication_delay)
+    if (pd.isna(now) or now.tzinfo is None or pd.isna(delay)
+            or delay < pd.Timedelta(0) or expected[-1] + delay > now):
+        raise ValueError("invalid or unpublished session")
+    records, failures = {}, {}
+    for i, session in enumerate(expected):
+        single = replace(request, expected=expected[i:i+1])
+        existing = store.read_confirmed(single, now)
+        if existing is not None:
+            records[session] = existing
+            continue
+        try:
+            acquire_authorized_and_store(single, history, evidence_loader,
+                store=store, grants=grants, source=source,
+                evidence_source=evidence_source, timezone=timezone,
+                as_of=now, publication_delay=delay, clock=clock)
+            record = store.read_confirmed(single, now)
+            if record is None:
+                raise RuntimeError("missing confirmed readback")
+            records[session] = record
+        except (ValueError, PermissionError, RuntimeError, OSError) as exc:
+            failures[session] = type(exc).__name__
+    return records, failures
