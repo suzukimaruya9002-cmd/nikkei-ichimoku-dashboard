@@ -103,17 +103,38 @@ class ConfirmedStore(SnapshotStore):
         now = pd.Timestamp(as_of)
         if pd.isna(now) or now.tzinfo is None:
             raise ValueError("timezone required")
+        from dataclasses import replace
+        expected = request.expected
+        if (request.interval != "1d" or not isinstance(expected, pd.DatetimeIndex)
+                or expected.tz is None or expected.hasnans or not len(expected)
+                or not expected.is_unique or not expected.is_monotonic_increasing):
+            raise ValueError("invalid daily request")
+        identity = [request.market, request.symbol, request.interval, request.adjustment]
         with self.connect() as db:
-            row = db.execute("SELECT payload FROM confirmed_history WHERE key=? AND available_ns<=? ORDER BY available_ns DESC LIMIT 1",
-                             (self.key(request), now.value)).fetchone()
-        if row is None:
-            return None
-        p = json.loads(row[0])
-        bars = pd.DataFrame(p["values"], columns=p["columns"], index=request.expected)
-        batch = Batch(bars, p["source"], pd.Timestamp(p["fetched"]), pd.Timestamp(p["finalized"]), p["adjustment"])
-        evidence = FinalityEvidence(p["evidence_source"], request.market, request.symbol,
-            request.adjustment, p["finalized"], p["evidence_observed"], True,
-            pd.DataFrame(p["evidence_values"], columns=["Open","High","Low","Close"], index=request.expected))
-        require_finality(request, batch, evidence, now)
-        validate(request, batch)
-        return batch, evidence
+            rows = db.execute("SELECT key, payload FROM confirmed_history WHERE available_ns<=? ORDER BY available_ns DESC, key ASC", (now.value,))
+            for key, payload in rows:
+                stored = json.loads(key)
+                if stored[:4] != identity:
+                    continue
+                dates = pd.DatetimeIndex(stored[4])
+                if not expected.isin(dates).all():
+                    continue
+                p = json.loads(payload)
+                full = replace(request, expected=dates)
+                bars = pd.DataFrame(p["values"], columns=p["columns"], index=dates)
+                batch = Batch(bars, p["source"], pd.Timestamp(p["fetched"]), pd.Timestamp(p["finalized"]), p["adjustment"])
+                evidence = FinalityEvidence(p["evidence_source"], request.market, request.symbol,
+                    request.adjustment, p["finalized"], p["evidence_observed"], True,
+                    pd.DataFrame(p["evidence_values"], columns=["Open","High","Low","Close"], index=dates))
+                require_finality(full, batch, evidence, now)
+                validate(full, batch)
+                def subset(frame):
+                    result = frame.loc[expected.tz_convert("UTC")].copy()
+                    result.index = expected
+                    return result
+                batch = replace(batch, bars=subset(batch.bars))
+                evidence = replace(evidence, bars=subset(evidence.bars))
+                require_finality(request, batch, evidence, now)
+                validate(request, batch)
+                return batch, evidence
+        return None
