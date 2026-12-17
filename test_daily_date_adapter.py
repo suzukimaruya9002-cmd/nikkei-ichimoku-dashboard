@@ -65,5 +65,29 @@ class ConfirmedDailyTests(DailyAdapterTests):
         with self.assertRaises(ValueError):
             self.confirmed(observed=self.now + pd.Timedelta("1min"))
 
+
+class SwingDailyIndependenceTests(unittest.TestCase):
+    def test_no_intraday_reconstruction_when_daily_missing(self):
+        import ast
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        tree = ast.parse(Path(__file__).with_name("app.py").read_text(encoding="utf-8"))
+        selected = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                    and n.name in {"normalize_jp_daily", "swing_daily"}]
+        self.assertEqual(len(selected), 2)
+        for n in selected:
+            n.decorator_list = []
+        calls = []
+        def history(**kw):
+            calls.append(kw)
+            return pd.DataFrame()
+        env = {"pd": pd, "yf": SimpleNamespace(Ticker=lambda sym: SimpleNamespace(history=history))}
+        exec(compile(ast.Module(body=selected, type_ignores=[]), "app.py", "exec"), env)
+        with self.assertRaisesRegex(ValueError, "日足未更新"):
+            env["swing_daily"]("^N225")
+        self.assertTrue(calls)
+        self.assertTrue(all(c["interval"] == "1d" and not c.get("repair", False) for c in calls))
+
 if __name__ == "__main__":
     unittest.main()
