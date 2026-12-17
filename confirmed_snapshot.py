@@ -47,7 +47,7 @@ def acquire_authorized_and_store(request, history, evidence_loader, *, store,
 
 def fill_confirmed_daily(request, history, evidence_loader, *, store, grants,
                          source, evidence_source, timezone, as_of,
-                         publication_delay, clock):
+                         publication_delay, clock, providers=None):
     """Shadow backfill: retain individual evidence and provenance, never splice batches.
 
     Returns (records, failures) keyed by session close. Missing sessions remain
@@ -66,6 +66,9 @@ def fill_confirmed_daily(request, history, evidence_loader, *, store, grants,
             or delay < pd.Timedelta(0) or expected[-1] + delay > now):
         raise ValueError("invalid or unpublished session")
     records, failures = {}, {}
+    if providers is not None:
+        providers = tuple(providers)
+    grants = tuple(grants)
     for i, session in enumerate(expected):
         single = replace(request, expected=expected[i:i+1])
         existing = store.read_confirmed(single, now)
@@ -73,6 +76,15 @@ def fill_confirmed_daily(request, history, evidence_loader, *, store, grants,
             records[session] = existing
             continue
         try:
+            if providers is not None:
+                record, attempts = acquire_with_fallback(single, providers,
+                    store=store, grants=grants, timezone=timezone, as_of=now,
+                    publication_delay=delay, clock=clock)
+                if record is None:
+                    failures[session] = tuple(attempts)
+                else:
+                    records[session] = record
+                continue
             acquire_authorized_and_store(single, history, evidence_loader,
                 store=store, grants=grants, source=source,
                 evidence_source=evidence_source, timezone=timezone,
@@ -118,6 +130,9 @@ def acquire_with_fallback(request, providers, *, store, grants, timezone,
             continue
         # Persistence errors must surface, not trigger another network request.
         _persist(request, batch, loaded[0], store, as_of)
+        record = store.read_confirmed(request, as_of)
+        if record is None:
+            raise RuntimeError('missing confirmed readback')
         attempts.append((source, evidence_source, 'success'))
-        return store.read_confirmed(request, as_of), attempts
+        return record, attempts
     return None, attempts
