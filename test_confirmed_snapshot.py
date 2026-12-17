@@ -228,5 +228,31 @@ class AuthorizedSnapshotTests(StrictConfirmedSnapshotTests):
             self.assertEqual(records[day][0].source, recovered[day][0].source)
 
 
+    def test_covering_confirmed_snapshot_preserves_evidence_and_cutoff(self):
+        from dataclasses import replace
+        from data_platform import Batch
+        dates = self.expected.append(self.expected + pd.Timedelta(days=1))
+        request = replace(self.request, expected=dates)
+        now = self.now + pd.Timedelta(days=1)
+        bars = pd.concat([self.raw, self.raw], ignore_index=True)
+        bars.index = dates
+        confirmed = dates[-1] + pd.Timedelta("20min")
+        batch = Batch(bars, "synthetic", now, confirmed, "raw")
+        evidence = FinalityEvidence("synthetic-authority", "JP", "^N225",
+            "raw", confirmed, now, True, bars.copy())
+        self.store.save_confirmed(request, batch, evidence, now)
+        store = ConfirmedStore(self.tmp.name)
+        self.assertIsNone(store.read_confirmed(self.request, now - pd.Timedelta("1ns")))
+        recovered, proof = store.read_confirmed(self.request, now)
+        pd.testing.assert_frame_equal(recovered.bars, bars.iloc[:1])
+        pd.testing.assert_frame_equal(proof.bars, bars.iloc[:1])
+        self.assertEqual(recovered.finalized_at, confirmed)
+        self.assertEqual(recovered.fetched_at, now)
+        self.assertEqual(pd.Timestamp(proof.observed_at), now)
+        self.assertEqual(proof.source, evidence.source)
+        self.assertIsNone(store.read_confirmed(replace(self.request, symbol="other"), now))
+        self.assertIsNone(store.read_confirmed(replace(self.request, adjustment="adjusted"), now))
+
+
 if __name__ == "__main__":
     unittest.main()
