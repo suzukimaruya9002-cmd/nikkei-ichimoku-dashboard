@@ -290,5 +290,50 @@ class AuthorizedSnapshotTests(StrictConfirmedSnapshotTests):
         good.assert_called_once()
 
 
+    def test_backfill_fallback_preserves_existing_and_reuses(self):
+        from confirmed_snapshot import fill_confirmed_daily
+        from source_policy import SourceGrant
+        from unittest.mock import Mock
+        from dataclasses import replace
+        self.acquire()
+        self.now += pd.Timedelta(days=1)
+        request = replace(self.request, expected=self.expected.append(
+            self.expected + pd.Timedelta(days=1)))
+        raw = self.raw.copy()
+        raw.index = raw.index + pd.Timedelta(days=1)
+        bad = Mock(side_effect=OSError("synthetic outage"))
+        good = Mock(return_value=raw)
+        def evidence(req):
+            bars = raw.copy()
+            bars.index = req.expected
+            return FinalityEvidence("synthetic-authority", "JP", "^N225", "raw",
+                req.expected[0] + pd.Timedelta("20min"), self.now, True, bars)
+        grants = [SourceGrant(src, "JP", purpose, "synthetic terms",
+                   self.now.date(), True) for src, purpose in
+                  [("bad", "history"), ("good", "history"),
+                   ("synthetic-authority", "finality")]]
+        def run(store, providers):
+            return fill_confirmed_daily(request, bad, evidence, store=store,
+                grants=iter(grants), source="bad", evidence_source="synthetic-authority",
+                timezone="Asia/Tokyo", as_of=self.now, publication_delay="15min",
+                clock=lambda: self.now, providers=iter(providers))
+        first = ("bad", bad, "synthetic-authority", evidence)
+        second = ("good", good, "synthetic-authority", evidence)
+        records, failures = run(self.store, [first])
+        self.assertEqual(list(records), [request.expected[0]])
+        self.assertEqual(failures[request.expected[1]], (("bad", "synthetic-authority", "OSError"),))
+        records, failures = run(self.store, [first, second])
+        self.assertEqual(failures, {})
+        self.assertEqual(list(records), list(request.expected))
+        self.assertEqual(records[request.expected[1]][0].source, "good")
+        self.assertEqual(bad.call_count, 2)
+        good.assert_called_once()
+        recovered, failures = run(ConfirmedStore(self.tmp.name), [first, second])
+        self.assertEqual(failures, {})
+        self.assertEqual(list(recovered), list(request.expected))
+        self.assertEqual(bad.call_count, 2)
+        good.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
