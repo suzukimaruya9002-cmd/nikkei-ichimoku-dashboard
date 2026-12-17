@@ -254,5 +254,41 @@ class AuthorizedSnapshotTests(StrictConfirmedSnapshotTests):
         self.assertIsNone(store.read_confirmed(replace(self.request, adjustment="adjusted"), now))
 
 
+
+    def test_authorized_fallback_and_reuse(self):
+        from confirmed_snapshot import acquire_with_fallback
+        from source_policy import SourceGrant
+        from unittest.mock import Mock
+        bars = self.raw.copy()
+        bars.index = self.expected
+        evidence = FinalityEvidence("synthetic-authority", "JP", "^N225", "raw",
+            self.expected[0] + pd.Timedelta("20min"), self.now, True, bars)
+        denied = Mock()
+        bad = Mock(side_effect=OSError("synthetic outage"))
+        good = Mock(return_value=self.raw)
+        loader = Mock(return_value=evidence)
+        grants = [SourceGrant(src, "JP", purpose, "synthetic terms",
+                   self.now.date(), True) for src, purpose in
+                  [("bad", "history"), ("good", "history"),
+                   ("synthetic-authority", "finality")]]
+        providers = [(src, fn, "synthetic-authority", loader)
+                     for src, fn in [("denied", denied), ("bad", bad), ("good", good)]]
+        def run(store):
+            return acquire_with_fallback(self.request, providers, store=store,
+                grants=grants, timezone="Asia/Tokyo", as_of=self.now,
+                publication_delay="15min", clock=lambda: self.now)
+        record, attempts = run(self.store)
+        self.assertEqual([a[2] for a in attempts],
+                         ["PermissionError", "OSError", "success"])
+        self.assertEqual(record[0].source, "good")
+        denied.assert_not_called()
+        bad.assert_called_once()
+        good.assert_called_once()
+        record, attempts = run(ConfirmedStore(self.tmp.name))
+        self.assertEqual(attempts, [])
+        self.assertEqual(record[0].source, "good")
+        good.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
