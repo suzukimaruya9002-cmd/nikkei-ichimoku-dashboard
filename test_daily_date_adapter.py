@@ -89,5 +89,33 @@ class SwingDailyIndependenceTests(unittest.TestCase):
         self.assertTrue(calls)
         self.assertTrue(all(c["interval"] == "1d" and not c.get("repair", False) for c in calls))
 
+    def test_valid_daily_survives_intraday_outage(self):
+        import ast
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        tree = ast.parse(Path(__file__).with_name("app.py").read_text(encoding="utf-8"))
+        selected = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                    and n.name in {"normalize_jp_daily", "swing_daily"}]
+        self.assertEqual(len(selected), 2)
+        for n in selected:
+            n.decorator_list = []
+        now = pd.Timestamp("2026-12-18 08:00", tz="Asia/Tokyo")
+        dates = pd.bdate_range(end="2026-12-17", periods=60)
+        raw = pd.DataFrame({"Open":100., "High":110., "Low":90., "Close":105.}, index=dates)
+        calls = []
+        def history(**kw):
+            calls.append(kw)
+            if kw.get("interval") != "1d" or kw.get("repair"):
+                raise RuntimeError("intraday unavailable")
+            return raw.copy()
+        env = {"pd": pd, "yf": SimpleNamespace(Ticker=lambda sym: SimpleNamespace(history=history))}
+        exec(compile(ast.Module(body=selected, type_ignores=[]), "app.py", "exec"), env)
+        with patch.object(pd.Timestamp, "now", return_value=now):
+            result = env["swing_daily"]("4062.T")
+        pd.testing.assert_frame_equal(result, raw)
+        self.assertTrue(calls)
+        self.assertTrue(all(c.get("interval") == "1d" and not c.get("repair") for c in calls))
+
 if __name__ == "__main__":
     unittest.main()
