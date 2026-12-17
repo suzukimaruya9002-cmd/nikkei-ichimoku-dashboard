@@ -84,3 +84,40 @@ def fill_confirmed_daily(request, history, evidence_loader, *, store, grants,
         except (ValueError, PermissionError, RuntimeError, OSError) as exc:
             failures[session] = type(exc).__name__
     return records, failures
+
+
+def acquire_with_fallback(request, providers, *, store, grants, timezone,
+                          as_of, publication_delay, clock):
+    """Try authorized provider pairs in order; storage failures are not retried.
+
+    providers: iterable of (source, history, evidence_source, evidence_loader).
+    Returns (record, attempts); record is None when every acquisition fails.
+    """
+    from source_policy import acquire_authorized_daily
+    if not all(callable(getattr(store, name, None)) for name in
+               ('save_confirmed', 'read_confirmed')):
+        raise TypeError('confirmed storage required')
+    existing = store.read_confirmed(request, as_of)
+    if existing is not None:
+        return existing, []
+    grants = tuple(grants)
+    attempts = []
+    for source, history, evidence_source, evidence_loader in providers:
+        loaded = []
+        def capture(req):
+            evidence = evidence_loader(req)
+            loaded.append(evidence)
+            return evidence
+        try:
+            batch = acquire_authorized_daily(
+                request, history, capture, grants=grants, source=source,
+                evidence_source=evidence_source, timezone=timezone,
+                as_of=as_of, publication_delay=publication_delay, clock=clock)
+        except (ValueError, PermissionError, RuntimeError, OSError) as exc:
+            attempts.append((source, evidence_source, type(exc).__name__))
+            continue
+        # Persistence errors must surface, not trigger another network request.
+        _persist(request, batch, loaded[0], store, as_of)
+        attempts.append((source, evidence_source, 'success'))
+        return store.read_confirmed(request, as_of), attempts
+    return None, attempts
