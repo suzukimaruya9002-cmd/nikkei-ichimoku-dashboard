@@ -228,10 +228,18 @@ def swing_daily(sym):
         start=expected.strftime("%Y-%m-%d")
         end=(expected+pd.Timedelta(days=1)).strftime("%Y-%m-%d")
         q=yf.Ticker(sym)
-        exact=normalize_jp_daily(q.history(start=start,end=end,interval="1d",auto_adjust=False,timeout=20))
+        try:
+            exact=normalize_jp_daily(q.history(start=start,end=end,interval="1d",auto_adjust=False,timeout=20))
+        except Exception as exc:
+            acquisition_errors.append("explicit session: "+type(exc).__name__)
+            exact=pd.DataFrame()
         if len(exact)==1 and exact.index[0].date()==expected.date():
             row=exact.iloc[0]
-            md=q.history_metadata
+            try:
+                md=q.history_metadata or {}
+            except Exception as exc:
+                acquisition_errors.append("explicit metadata: "+type(exc).__name__)
+                md={}
             stamp=pd.to_datetime(md.get("regularMarketTime"),unit="s",utc=True,errors="coerce")
             price=md.get("regularMarketPrice")
             local_stamp=stamp.tz_convert("Asia/Tokyo") if pd.notna(stamp) else None
