@@ -15,5 +15,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install "pandas==${{ matrix.pandas }}" "numpy<3"
+      - run: python -m pip install "pandas==${{ matrix.pandas }}" "numpy<3" "exchange_calendars>=4.13.1,<5"
       - run: python -m unittest -v test_data_platform test_daily_date_adapter test_finality_validator test_confirmed_snapshot test_source_policy
