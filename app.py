@@ -173,8 +173,12 @@ def swing_daily(sym):
     import numpy as np
     if sym=="XAUUSD=X": return gold_candles("1d")
     now=pd.Timestamp.now(tz="Asia/Tokyo")
-    expected=now.normalize() if now.hour>=16 else now.normalize()-pd.Timedelta(days=1)
-    while expected.weekday()>=5: expected-=pd.Timedelta(days=1)
+    import exchange_calendars as xc
+    from data_platform import expected_from_exchange_calendar
+    sessions=expected_from_exchange_calendar(xc.get_calendar("XTKS"), (now-pd.Timedelta(days=31)).date(), now.date(), "1d", now, "30min")
+    if sessions.empty:
+        raise ValueError("日足未更新：取引カレンダーに確定対象日なし")
+    expected=sessions[-1].tz_convert("Asia/Tokyo").normalize()
     acquisition_errors=[]
     def fetch_history(period):
         try:
