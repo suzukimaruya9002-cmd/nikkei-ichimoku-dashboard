@@ -101,7 +101,8 @@ class SwingDailyIndependenceTests(unittest.TestCase):
         for n in selected:
             n.decorator_list = []
         now = pd.Timestamp("2026-12-18 08:00", tz="Asia/Tokyo")
-        dates = pd.bdate_range(end="2026-12-17", periods=60)
+        # Provider history carries explicit session dates, not a BusinessDay frequency promise.
+        dates = pd.DatetimeIndex(pd.bdate_range(end="2026-12-17", periods=60).to_numpy())
         raw = pd.DataFrame({"Open":100., "High":110., "Low":90., "Close":105.}, index=dates)
         calls = []
         def history(**kw):
