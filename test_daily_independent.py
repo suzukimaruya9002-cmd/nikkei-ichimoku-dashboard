@@ -46,5 +46,12 @@ class DailyTest(unittest.TestCase):
             self.daily("^N225")
 
 
+    def test_single_day_unconfirmed(self):
+        self.ticker.history.side_effect = lambda **kw: self.exact if kw.get("period") == "1d" else self.old
+        self.ticker.history_metadata["regularMarketTime"] += 86400
+        with self.assertRaisesRegex(ValueError, "日足未更新"):
+            self.daily("^N225")
+
+
 if __name__ == "__main__":
     unittest.main()
