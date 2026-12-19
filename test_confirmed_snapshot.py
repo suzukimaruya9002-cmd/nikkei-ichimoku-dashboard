@@ -388,5 +388,80 @@ finally:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+    def test_cross_process_authorized_reuse(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+        script = """
+import sys
+from unittest.mock import Mock
+import pandas as pd
+from test_confirmed_snapshot import AuthorizedSnapshotTests
+from snapshot_store import ConfirmedStore
+from confirmed_snapshot import acquire_with_fallback, acquire_authorized_and_store
+from source_policy import SourceGrant
+case = AuthorizedSnapshotTests()
+case.setUp()
+try:
+    case.store = ConfirmedStore(sys.argv[1])
+    if sys.argv[2] == "write":
+        from finality_validator import FinalityEvidence
+        bars = case.raw.copy()
+        bars.index = case.expected
+        proof = FinalityEvidence("synthetic-authority", "JP", "^N225", "raw",
+            case.expected[0] + pd.Timedelta("20min"), case.now, True, bars)
+        history = Mock(return_value=case.raw)
+        evidence = Mock(return_value=proof)
+        def run(grants):
+            return acquire_authorized_and_store(case.request, history, evidence,
+                store=case.store, grants=grants, source="synthetic",
+                evidence_source="synthetic-authority", timezone="Asia/Tokyo",
+                as_of=case.now, publication_delay="15min", clock=lambda: case.now)
+        with case.assertRaises(PermissionError):
+            run([])
+        history.assert_not_called()
+        evidence.assert_not_called()
+        case.assertIsNone(case.store.read_confirmed(case.request, case.now))
+        grants = [SourceGrant(src, "JP", purpose, "synthetic terms",
+                  case.now.date(), True) for src, purpose in
+                  [("synthetic", "history"), ("synthetic-authority", "finality")]]
+        batch, inserted = run(grants)
+        case.assertTrue(inserted)
+        history.assert_called_once()
+        evidence.assert_called_once()
+    else:
+        history = Mock(side_effect=AssertionError("unexpected history call"))
+        evidence = Mock(side_effect=AssertionError("unexpected evidence call"))
+        grants = [SourceGrant(src, "JP", purpose, "synthetic terms",
+                  case.now.date(), True) for src, purpose in
+                  [("synthetic", "history"), ("synthetic-authority", "finality")]]
+        record, attempts = acquire_with_fallback(case.request,
+            [("synthetic", history, "synthetic-authority", evidence)],
+            store=case.store, grants=grants, timezone="Asia/Tokyo",
+            as_of=case.now, publication_delay="15min", clock=lambda: case.now)
+        case.assertEqual(attempts, [])
+        history.assert_not_called()
+        evidence.assert_not_called()
+        batch, proof = record
+        expected = case.raw.copy()
+        expected.index = case.expected
+        pd.testing.assert_frame_equal(batch.bars, expected, check_freq=False)
+        case.assertEqual(batch.source, "synthetic")
+        case.assertEqual(batch.fetched_at, case.now)
+        case.assertEqual(batch.finalized_at, case.expected[0] + pd.Timedelta("20min"))
+        case.assertEqual(proof.source, "synthetic-authority")
+        case.assertEqual(pd.Timestamp(proof.observed_at), case.now)
+        pd.testing.assert_frame_equal(proof.bars, expected, check_freq=False)
+finally:
+    case.doCleanups()
+"""
+        for mode in ("write", "read"):
+            result = subprocess.run(
+                [sys.executable, "-c", script, self.tmp.name, mode],
+                cwd=Path(__file__).resolve().parent, capture_output=True,
+                text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
