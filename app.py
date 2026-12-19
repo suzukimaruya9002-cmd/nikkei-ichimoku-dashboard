@@ -232,11 +232,19 @@ def swing_daily(sym):
     # Never accept the current intraday session or a row with invalid OHLC.
     if sym=="^N225" and (x.empty or x.index[-1].date()<expected.date()):
         try:
-            single=normalize_jp_daily(fetch_history("1d"))
+            q=yf.Ticker(sym)
+            single=normalize_jp_daily(q.history(period="1d",interval="1d",auto_adjust=False,timeout=20))
             target=single[single.index.date==expected.date()]
             if len(target)==1:
                 row=target.iloc[0]
-                if np.isfinite([row.Open,row.High,row.Low,row.Close]).all() and 0<float(row.Low)<=min(float(row.Open),float(row.Close))<=max(float(row.Open),float(row.Close))<=float(row.High):
+                md=q.history_metadata or {}
+                stamp=pd.to_datetime(md.get("regularMarketTime"),unit="s",utc=True,errors="coerce")
+                local_stamp=stamp.tz_convert("Asia/Tokyo") if pd.notna(stamp) else None
+                price=md.get("regularMarketPrice")
+                verified=(local_stamp is not None and local_stamp.date()==expected.date()
+                    and local_stamp.hour*60+local_stamp.minute>=930
+                    and price is not None and abs(float(price)-float(row.Close))<=0.011)
+                if verified and np.isfinite([row.Open,row.High,row.Low,row.Close]).all() and 0<float(row.Low)<=min(float(row.Open),float(row.Close))<=max(float(row.Open),float(row.Close))<=float(row.High):
                     x=pd.concat([x,target]).sort_index()
                     x=x[~x.index.duplicated(keep="last")]
                     x.attrs["daily_source"]="Yahoo period=1d (completed session date; same provider)"
