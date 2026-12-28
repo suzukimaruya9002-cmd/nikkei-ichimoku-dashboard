@@ -1017,7 +1017,7 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
 page=st.radio("画面を選択",["デイトレ戦略","スイング戦略","自由分析","仮想売買・戦略検証","セクターモメンタム"],horizontal=True,key="dashboard_page")
 if page=="セクターモメンタム":
     st.header("セクターモメンタム")
-    st.caption("日米セクター・投資テーマの強さと順位変化。自動分析の保存結果を表示する専用画面。")
+    st.caption("日米セクターの相対強度とランキング・投資テーマの構成企業。")
     market=st.radio("市場",["日本","米国"],horizontal=True,key="momentum_market")
     scope=st.radio("分類",["公式業種","投資テーマ"],horizontal=True,key="momentum_scope")
     from pathlib import Path
@@ -1035,7 +1035,10 @@ if page=="セクターモメンタム":
             m=pd.read_csv(path)
         elif scope=="公式業種":
             st.caption("保存データ未連携のためETF代理ランキングを暫定計算。日本17分類・米国11分類。東証33業種そのものではありません。売買代金・上昇銘柄比率は未評価。")
-            from sector_momentum import ranking
+            # Load both functions from the same deployed source on each Streamlit rerun.
+            import runpy
+            sector_api=runpy.run_path(str(Path(__file__).resolve().with_name("sector_momentum.py")))
+            ranking=sector_api["ranking"]
             cached_ranking=st.cache_data(ttl=3600,show_spinner="直近確定日足を取得・計算中")(ranking)
             m,rs_history=cached_ranking(market,with_history=True)
         else:
@@ -1055,8 +1058,10 @@ if page=="セクターモメンタム":
             z=z[z.score.between(0,100)&z.coverage.between(0,100)].sort_values("score",ascending=False)
             st.caption("取得基準時刻："+pd.Timestamp(times[0]).tz_convert("Asia/Tokyo").strftime("%Y/%m/%d %H:%M JST")+"｜過去の保存結果。リアルタイムではありません。")
             if rs_history is not None:
-                from sector_momentum import show_relative_strength
-                show_relative_strength(rs_history, market)
+                try:
+                    sector_api["show_relative_strength"](rs_history, market)
+                except Exception as chart_error:
+                    st.warning(f"相対強度の描画エラー：{chart_error}")
             if z.empty: st.info("有効なスコアなし")
             for complete,label in [(True,"完全スコア"),(False,"暫定スコア（欠測あり）")]:
                 q=z[z.coverage.eq(100) if complete else z.coverage.lt(100)]
