@@ -79,10 +79,15 @@ def render_market():
     if scope=="投資テーマ":
         from sector_momentum import THEMES
         st.subheader("投資テーマ・構成企業")
-        st.caption("暫定の固定構成。順位ではありません。株価・売買戦略は検証済みデータ取得後に表示します。")
+        st.caption("暫定の固定構成。順位ではありません。日本株は銘柄名をタップして売買分析。")
         for theme, members in THEMES[market].items():
             with st.expander(theme):
-                st.dataframe(pd.DataFrame([{"企業名":name,"証券コード":code.removesuffix(".T")} for code,name in members.items()]),hide_index=True,use_container_width=True)
+                if market=="日本":
+                    from stock_trade_ui import stock_row
+                    for code,name in members.items():
+                        stock_row(code,name,"theme_"+theme+"_"+code)
+                else:
+                    st.dataframe(pd.DataFrame([{"企業名":name,"証券コード":code.removesuffix(".T")} for code,name in members.items()]),hide_index=True,use_container_width=True)
     try:
         path=Path(__file__).resolve().parent/"data"/"sector_momentum.csv"
         rs_history=None
@@ -141,3 +146,4 @@ def render_market():
 
 
 st.navigation([st.Page(render_market, title="市場ノート", default=True)], position="hidden").run()
+

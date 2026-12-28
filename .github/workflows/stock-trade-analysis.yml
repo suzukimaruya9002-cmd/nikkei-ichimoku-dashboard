@@ -1,0 +1,25 @@
+name: Individual stock analysis checks
+on:
+  push:
+    paths:
+      - 'stock_trade_*.py'
+      - 'tests/test_stock_trade_analysis.py'
+      - 'app.py'
+      - 'sector_momentum.py'
+      - 'market_compare.py'
+      - '.github/workflows/stock-trade-analysis.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calculation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install 'pandas>=2.1,<3' 'numpy>=1.26,<3'
+      - run: python -m compileall -q app.py sector_momentum.py market_compare.py stock_trade_analysis.py stock_trade_ui.py
+      - run: python -m unittest discover -s tests -v

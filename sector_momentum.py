@@ -449,6 +449,7 @@ def show_leaders(history, market, chosen, r, count):
     import streamlit as st
     from html import escape
     jp = market=="日本"
+    from stock_trade_ui import stock_row
     fund=(JP if jp else US)[chosen]
     days=history[20].index.tz_localize(None).normalize()
     date,members=st.cache_data(ttl=21600,show_spinner="公式の組入比率を確認中")(get_holdings)(fund)
@@ -478,6 +479,9 @@ def show_leaders(history, market, chosen, r, count):
                 impact=weight*change/100,setup=False,trigger=False,reason="寄与のみ・個別判定保留"))
     if not results:
         st.warning("同じ期間の個別株データがありません。")
+        if jp:
+            for code,name,_ in members:
+                stock_row(code,name,"leader_empty_"+fund+"_"+code,"寄与度未取得")
         return
     for x in results:
         x["label"]=escape(x["name"])+"　"+x["code"].removesuffix(".T")
@@ -500,6 +504,11 @@ def show_leaders(history, market, chosen, r, count):
             <div style="background:#2c3c51;margin:6px 0;height:5px;border-radius:5px"><div style="background:#52d5b6;height:100%;width:{width:.2f}%;border-radius:5px"></div></div>
             <small>組入 {x['weight']:.2f}%　×　5日騰落 {x['change']:+.2f}%　／　{x['reason']}</small></div>"""
         st.html(f'<div class="mn-card"><small>5日間の推定寄与度　上位{min(3,len(positive))}銘柄</small>{rows}</div>')
+        if jp:
+            st.caption("上位銘柄の売買分析（タップで展開）")
+            for x in positive[:3]:
+                stock_row(x["code"],x["name"],"leader_top_"+fund+"_"+x["code"],
+                          f"推定寄与 +{x['impact']:.2f} pt ｜ 組入 {x['weight']:.2f}% × 5日 {x['change']:+.2f}% ｜ {x['reason']}")
         if gainers[0]["code"]!=lead["code"]:
             st.write(f"上昇率首位は {gainers[0]['label']}（{gainers[0]['change']:+.2f}%）。推定寄与は {gainers[0]['impact']:+.2f} pt。")
     else:
@@ -523,6 +532,10 @@ def show_leaders(history, market, chosen, r, count):
             note=(f"急伸後。基準線 {money(x['base'])} 付近で下げ止まり、反発するか確認。" if x["change"]>=5 else
                   "高値を突破。翌日も突破水準を維持するか確認。" if x["trigger"] else
                   f"終値で {money(x['high'])} を上回り、出来高が20日平均の1.2倍以上になるか確認。")
+            if jp:
+                stock_row(x["code"],x["name"],"leader_watch_"+fund+"_"+x["code"],
+                          f"{badge} ｜ 終値 {money(x['price'])} ｜ 5日 {x['change']:+.2f}% ｜ 業種比 {x['change']-r['gain']:+.2f} pt ｜ 高値 {money(x['high'])} ｜ 出来高 {vr} ｜ {note}")
+                continue
             st.html(f"""<div class="mn-card"><div class="mn-row"><b>{x['label']}</b><em>{badge}</em></div>
             <div class="mn-note">終値 {money(x['price'])}　·　5日 {x['change']:+.2f}%　·　業種比 {x['change']-r['gain']:+.2f} pt</div>
             <small>直近20日高値 {money(x['high'])}　／　出来高 {vr}</small>
@@ -531,6 +544,14 @@ def show_leaders(history, market, chosen, r, count):
         st.write("終値が雲の上、転換線が基準線より上、5日・20日騰落率がプラス、5日騰落率が業種ETFを上回る銘柄。出来高を伴う高値突破を優先し、次に推定寄与順で最大3銘柄を表示。")
         st.write("高値と出来高平均は判定日を除く20営業日。5日で5%以上上昇した銘柄は押し目を優先。基準線は参考値。分割・配当調整後の日足を使用。")
         st.dataframe(pd.DataFrame([{"銘柄":x["name"]+"　"+x["code"].removesuffix(".T"),"5日%":round(x["change"],2),"寄与pt":round(x["impact"],2),"比率%":round(x["weight"],2),"個別条件":x["reason"]} for x in leaders]),hide_index=True,use_container_width=True)
+        if jp:
+            st.caption("調査対象全銘柄（集計欠損も含む）｜銘柄名をタップ")
+            by_code={x["code"]:x for x in leaders}
+            for code,name,weight in members:
+                row=by_code.get(code)
+                detail=f"5日 {row['change']:+.2f}% ｜ 寄与 {row['impact']:+.2f} pt ｜ 比率 {weight:.2f}% ｜ {row['reason']}" if row else f"組入 {weight:.2f}% ｜ 寄与データ未取得"
+                stock_row(code,name,"leader_all_"+fund+"_"+code,detail)
         missing=[code for code,_,_ in members if code not in {x["code"] for x in results}]
         if missing: st.caption("未取得　"+"、".join(missing))
         st.markdown(f"[{fund} 組入明細（Excel）]({holdings_url(fund)})　／　株価 Yahoo Finance")
+

@@ -79,12 +79,16 @@ def render():
     if date=="2026-12-28" and choice not in (pair,'不動産','運輸物流','小売','医薬品','フィジカルAI','J-REIT'):
         st.caption("11月30日のIR BANK終値は円単位のため20日騰落率は概算。")
     st.markdown('**個別一覧 ｜ 5日騰落率順**')
+    from stock_trade_ui import stock_row
+    st.caption('銘柄名をタップすると、その場で売買分析が開きます。')
     for name,s,price,pe,a,b,actual,_ in sorted(rows,key=lambda r:-r[4]):
         def pct(x):
             if x is None:return '—'
             return f'<b style="color:{"#6be3c1" if x>=0 else "#ffa38a"}">{x:+.2f}%</b>'
         mul='' if reit else (f'　PER {pe:.2f}倍'+('※' if actual else '') if pe else '　PER —')
-        st.html(f'<div style="padding:4px 0 10px;border-bottom:1px solid #304253"><div class="mn-row"><b>{name} <small>{s}</small></b>{price:,.1f}円</div><div class="mn-note">5日 {pct(a)}　20日 {pct(b)}{mul}</div></div>')
+        detail=f"{price:,.1f}円　｜　5日 {a:+.2f}%　｜　20日 {b:+.2f}%" if b is not None else f"{price:,.1f}円　｜　5日 {a:+.2f}%　｜　20日 —"
+        if not reit: detail += f"　｜　PER {pe:.2f}倍"+("※" if actual else "") if pe is not None else "　｜　PER —"
+        stock_row(s+".T",name,"compare_"+choice+"_"+s,detail)
     st.caption('出典　Yahoo!ファイナンス・Yahoo Finance・IR BANK。業種別は2026年11月末の野村の業種別ETF・J-REIT ETFの組入上位最大12銘柄。フィジカルAIは独自選定8社。')
 
 CHART = r"""<!doctype html><html lang="ja"><meta charset="utf-8"><style>
@@ -158,3 +162,4 @@ svg.onpointerup=e=>{if(drag&&drag[2]!=null&&Math.abs(drag[0]-e.clientX)<6)sel.va
 svg.onpointercancel=()=>drag=null;
 new ResizeObserver(draw).observe(svg);draw()
 </script></html>"""
+
