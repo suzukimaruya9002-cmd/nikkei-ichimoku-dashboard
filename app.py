@@ -949,7 +949,25 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
 nav={"業種":"セクターモメンタム","スイング":"スイング戦略","デイトレ":"デイトレ戦略","分析":"自由分析","検証":"仮想売買・戦略検証"}
 page=nav[st.radio("画面を選択",list(nav),horizontal=True,key="mn_page",label_visibility="collapsed")]
 if page=="セクターモメンタム":
-    pick=st.radio("市場・分類",["日本株","米国株","投資テーマ"],horizontal=True,key="market_pick",label_visibility="collapsed")
+    pick=st.radio("市場・分類",["日本株","米国株","投資テーマ","3D比較"],horizontal=True,key="market_pick",label_visibility="collapsed")
+    with st.expander("局面早見表 ｜ 5段階と上昇転換の5条件"):
+        st.caption("RS ＝ 同じ期間の業種ETF騰落率 − 市場ETF騰落率。単位はポイント。")
+        for num,name,desc in [
+            ("01","低迷","20日RSは0以下で、初動のサイン待ち。"),
+            ("02","初動","5日RSがプラス。20日RSは0以下でも前週から改善。"),
+            ("03","上昇転換","5日RSがプラスで、20日RSも前週の0以下からプラスへ。"),
+            ("04","上昇継続","5日・20日RSがプラス。20日RSは前週以上。"),
+            ("05","減速 ／ 失速","減速は20日RSがプラスでも勢いが鈍化。失速は20日RSが0以下に落ち込み、直近または長期に強さの名残がある状態。")]:
+            st.markdown(f"**{num}　{name}**　{desc}")
+        st.caption("表示上は減速と失速をまとめた5段階。判定は従来の6局面で、順番に進むとは限りません。")
+        st.markdown("**転換条件の達成数　0〜5 / 5**")
+        st.write("① 5日RSが＋2pt以上　② 20日RSが5営業日前の0以下からプラスへ　③ 20日RSの前週差が＋2pt以上　④ 20日RSが前日より改善　⑤ 業種ETFが5日で上昇")
+        st.caption("5/5は個別株の買いを検討する目安。出来高を伴う高値更新や押し目の反発を確認。継続局面では②が外れるため、点数だけで強弱は決まりません。")
+    if pick=="3D比較":
+        import runpy
+        from pathlib import Path
+        runpy.run_path(str(Path(__file__).with_name("market_compare.py")))["render"]()
+        st.stop()
     scope="投資テーマ" if pick=="投資テーマ" else "公式業種"
     market=st.radio("対象市場",["日本","米国"],horizontal=True) if scope=="投資テーマ" else pick[:2]
     from pathlib import Path
