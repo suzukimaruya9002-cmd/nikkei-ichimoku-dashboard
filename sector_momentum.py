@@ -1,3 +1,4 @@
+import math
 import pandas as pd
 import yfinance as yf
 
@@ -428,13 +429,17 @@ def compare_stocks(members, days):
         rec=dict(code=code,name=name,weight=weight,price=price,change=change,
                  impact=weight*change/100,setup=False,trigger=False,reason="日足不足")
         result.append(rec)
-        if len(x)<78 or x.tail(78)[["Close","High","Low"]].isna().any().any() or c.tail(21).isna().any():
+        # Use the same prior 20 complete sessions for the displayed level and the signal.
+        prior_high = x.High.reindex(days[-21:-1])
+        if len(prior_high)==20 and prior_high.notna().all() and prior_high.map(math.isfinite).all() and (prior_high>0).all():
+            rec["high20"] = float(prior_high.max())
+        if "high20" not in rec or len(x)<78 or x.tail(78)[["Close","High","Low"]].isna().any().any() or c.tail(21).isna().any():
             continue
         def mid(n,offset=0):
             v=x.iloc[len(x)-n-offset:len(x)-offset]
             return (v.High.max()+v.Low.min())/2
         cloud=max((mid(9,26)+mid(26,26))/2,mid(52,26))
-        high=x.High.iloc[-21:-1].max()
+        high=rec["high20"]
         volume=x.Volume.iloc[-21:-1].mean()
         vr=x.Volume.iloc[-1]/volume if volume>0 else float("nan")
         setup=price>cloud and mid(9)>mid(26) and price>c.iloc[-21] and change>0
@@ -481,7 +486,7 @@ def show_leaders(history, market, chosen, r, count):
         st.warning("同じ期間の個別株データがありません。")
         if jp:
             for code,name,_ in members:
-                stock_row(code,name,"leader_empty_"+fund+"_"+code,"寄与度未取得")
+                stock_row(code,name,"leader_empty_"+fund+"_"+code,"寄与度未取得 ｜ 直近20営業日高値：未取得")
         return
     for x in results:
         x["label"]=escape(x["name"])+"　"+x["code"].removesuffix(".T")
@@ -491,9 +496,16 @@ def show_leaders(history, market, chosen, r, count):
                  key=lambda x:(not x["trigger"],-x["impact"]))
     def money(p):
         return (f"{p:,.2f}".rstrip("0").rstrip(".")+"円") if jp else f"${p:,.2f}"
+    def high_text(x):
+        h=x.get("high20")
+        if h is None:
+            return "直近20営業日高値：未取得"
+        return f"直近20営業日高値：{money(h)}" + (f"（終値で {money(h)} 超えを確認）" if x["reason"]=="高値突破待ち" else "")
     total=sum(x["weight"] for x in results)
     st.markdown("### 上昇を牽引した銘柄")
     st.caption(f"{days[-6]:%m/%d} → {days[-1]:%m/%d}　組入上位 {len(members)} 銘柄中 {len(results)} 銘柄を集計　純資産の {total:.1f}%")
+    if len(days)>=21:
+        st.caption(f"高値の集計期間：{days[-21]:%Y/%m/%d}〜{days[-2]:%Y/%m/%d}（判定日を除く20営業日・分割／配当調整後）")
     positive=[x for x in leaders if x["impact"]>0]
     if positive:
         lead=positive[0]
@@ -502,13 +514,13 @@ def show_leaders(history, market, chosen, r, count):
             width=x["impact"]/lead["impact"]*100
             rows+=f"""<div style="padding:9px 0"><div class="mn-row"><b>{i}　{x['label']}</b><b style="color:#69efd1">+{x['impact']:.2f} pt</b></div>
             <div style="background:#2c3c51;margin:6px 0;height:5px;border-radius:5px"><div style="background:#52d5b6;height:100%;width:{width:.2f}%;border-radius:5px"></div></div>
-            <small>組入 {x['weight']:.2f}%　×　5日騰落 {x['change']:+.2f}%　／　{x['reason']}</small></div>"""
+            <small>組入 {x['weight']:.2f}%　×　5日騰落 {x['change']:+.2f}%　／　{x['reason']}</small><div style="color:#ffda8a;font-weight:650">{high_text(x)}</div></div>"""
         st.html(f'<div class="mn-card"><small>5日間の推定寄与度　上位{min(3,len(positive))}銘柄</small>{rows}</div>')
         if jp:
             st.caption("上位銘柄の売買分析（タップで展開）")
             for x in positive[:3]:
                 stock_row(x["code"],x["name"],"leader_top_"+fund+"_"+x["code"],
-                          f"推定寄与 +{x['impact']:.2f} pt ｜ 組入 {x['weight']:.2f}% × 5日 {x['change']:+.2f}% ｜ {x['reason']}")
+                          f"推定寄与 +{x['impact']:.2f} pt ｜ 組入 {x['weight']:.2f}% × 5日 {x['change']:+.2f}% ｜ {x['reason']} ｜ {high_text(x)}")
         if gainers[0]["code"]!=lead["code"]:
             st.write(f"上昇率首位は {gainers[0]['label']}（{gainers[0]['change']:+.2f}%）。推定寄与は {gainers[0]['impact']:+.2f} pt。")
     else:
@@ -534,22 +546,22 @@ def show_leaders(history, market, chosen, r, count):
                   f"終値で {money(x['high'])} を上回り、出来高が20日平均の1.2倍以上になるか確認。")
             if jp:
                 stock_row(x["code"],x["name"],"leader_watch_"+fund+"_"+x["code"],
-                          f"{badge} ｜ 終値 {money(x['price'])} ｜ 5日 {x['change']:+.2f}% ｜ 業種比 {x['change']-r['gain']:+.2f} pt ｜ 高値 {money(x['high'])} ｜ 出来高 {vr} ｜ {note}")
+                          f"{badge} ｜ 終値 {money(x['price'])} ｜ 5日 {x['change']:+.2f}% ｜ 業種比 {x['change']-r['gain']:+.2f} pt ｜ 直近20営業日高値 {money(x['high'])} ｜ 出来高 {vr} ｜ {note}")
                 continue
             st.html(f"""<div class="mn-card"><div class="mn-row"><b>{x['label']}</b><em>{badge}</em></div>
             <div class="mn-note">終値 {money(x['price'])}　·　5日 {x['change']:+.2f}%　·　業種比 {x['change']-r['gain']:+.2f} pt</div>
-            <small>直近20日高値 {money(x['high'])}　／　出来高 {vr}</small>
+            <small>直近20営業日高値 {money(x['high'])}　／　出来高 {vr}</small>
             <div class="mn-note" style="color:#ffda8a">{note}</div></div>""")
     with st.expander("調べた銘柄の一覧・選定ルール"):
         st.write("終値が雲の上、転換線が基準線より上、5日・20日騰落率がプラス、5日騰落率が業種ETFを上回る銘柄。出来高を伴う高値突破を優先し、次に推定寄与順で最大3銘柄を表示。")
         st.write("高値と出来高平均は判定日を除く20営業日。5日で5%以上上昇した銘柄は押し目を優先。基準線は参考値。分割・配当調整後の日足を使用。")
-        st.dataframe(pd.DataFrame([{"銘柄":x["name"]+"　"+x["code"].removesuffix(".T"),"5日%":round(x["change"],2),"寄与pt":round(x["impact"],2),"比率%":round(x["weight"],2),"個別条件":x["reason"]} for x in leaders]),hide_index=True,use_container_width=True)
+        st.dataframe(pd.DataFrame([{"銘柄":x["name"]+"　"+x["code"].removesuffix(".T"),"5日%":round(x["change"],2),"寄与pt":round(x["impact"],2),"比率%":round(x["weight"],2),"個別条件":x["reason"],"直近20営業日高値":money(x["high20"]) if "high20" in x else "未取得"} for x in leaders]),hide_index=True,use_container_width=True)
         if jp:
             st.caption("調査対象全銘柄（集計欠損も含む）｜銘柄名をタップ")
             by_code={x["code"]:x for x in leaders}
             for code,name,weight in members:
                 row=by_code.get(code)
-                detail=f"5日 {row['change']:+.2f}% ｜ 寄与 {row['impact']:+.2f} pt ｜ 比率 {weight:.2f}% ｜ {row['reason']}" if row else f"組入 {weight:.2f}% ｜ 寄与データ未取得"
+                detail=f"5日 {row['change']:+.2f}% ｜ 寄与 {row['impact']:+.2f} pt ｜ 比率 {weight:.2f}% ｜ {row['reason']} ｜ {high_text(row)}" if row else f"組入 {weight:.2f}% ｜ 寄与データ未取得 ｜ 直近20営業日高値：未取得"
                 stock_row(code,name,"leader_all_"+fund+"_"+code,detail)
         missing=[code for code,_,_ in members if code not in {x["code"] for x in results}]
         if missing: st.caption("未取得　"+"、".join(missing))
