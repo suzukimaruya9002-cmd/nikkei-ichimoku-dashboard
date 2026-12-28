@@ -321,6 +321,7 @@ def get_holdings(fund):
 def compare_stocks(members, days):
     import pandas as pd
     import yfinance as yf
+    days = pd.DatetimeIndex(days)
     data = yf.download([s[0] for s in members],period="6mo",auto_adjust=True,
                        progress=False,threads=4,timeout=10,multi_level_index=True)
     data.index=pd.to_datetime(data.index).tz_localize(None).normalize()
@@ -365,7 +366,7 @@ def show_leaders(history, market, chosen, r, count):
     if lag<0 or lag>75:
         st.warning(f"組入基準日 {date:%Y/%m/%d} と株価の時点が合わないため寄与推計は保留。")
         return
-    results=st.cache_data(ttl=3600,show_spinner="主要銘柄の株価・出来高を照合中")(compare_stocks)(members,days)
+    results=st.cache_data(ttl=3600,show_spinner="主要銘柄の株価・出来高を照合中")(compare_stocks)(members,tuple(days.strftime("%Y-%m-%d")))
     if not results:
         st.warning("同じ期間の個別株データがありません。")
         return
