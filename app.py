@@ -42,6 +42,16 @@ h1,h2,h3{font-size:1.14rem!important;padding:.45rem 0!important}
 .mn-grid b{font-size:clamp(15px,4.2vw,21px);font-weight:650;letter-spacing:-.02em}
 .mn-note{font-size:14px;color:#d6e5ef;margin-top:8px}
 @media(max-width:600px){.block-container{padding:3.8rem .7rem 3rem!important}.mn-card{padding:12px}[data-testid=stRadio] [role=radiogroup] label p{font-size:13px}[data-testid=stRadio] [role=radiogroup] label{padding:4px}}
+[data-testid=stRadioOption]>div>div:first-child:not([data-testid]){display:none!important}
+[data-testid=stRadioOption]>div{justify-content:center;gap:0!important}
+[data-testid=stRadio] [role=radiogroup]{width:100%!important}
+[data-testid=stSelectbox] [role=group]{background:#152234!important;border:1px solid #314458!important;border-radius:10px!important}
+[data-testid=stSelectbox] [role=group] input,[data-testid=stSelectbox] [role=group] button{background:transparent!important;color:#edf6ff!important}
+[data-testid=stCaptionContainer],[data-testid=stCaptionContainer] p,[data-testid=stMarkdownContainer] [data-testid=stCaptionContainer]{opacity:1!important;color:#c2d2e0!important}
+[data-testid=stTabs] [role=tablist]{border-bottom:1px solid #314458!important}
+[data-testid=stTabs] [role=tab][aria-selected=true]{box-shadow:inset 0 -3px #54dabb!important}
+[data-testid=stRadioOption] [data-testid=stMarkdownContainer]{display:block!important}
+@media(max-width:480px){[data-testid=stRadio] [role=radiogroup] label p{font-size:12px!important}[data-testid=stRadio] [role=radiogroup] label{padding-inline:3px!important}}
 </style>""")
 st.html(f"""<div class="mn-top"><span><i></i>市場ノート</span><small>{pd.Timestamp.now(tz='Asia/Tokyo'):%Y.%m.%d}　JST</small></div>""")
 @st.cache_data(ttl=60,show_spinner=False)
@@ -427,7 +437,7 @@ def time_price_panel(x, unit, sym, allow=True):
     fig.add_scatter(x=[j[-1],end],y=[p,up],mode="lines",name="上昇条件（仮説）",line=dict(color="#22c55e",dash="dot"))
     fig.add_scatter(x=[j[-1],end],y=[p,down],mode="lines",name="下降条件（仮説）",line=dict(color="#ef4444",dash="dot"))
     fig.update_layout(template="plotly_dark",height=260,margin=dict(l=8,r=8,t=10,b=35),xaxis=dict(tickmode="array",tickvals=[0,j[-1],end],ticktext=[w.index[0].strftime("%m/%d"),"最新確定足",f"{deadline:%m/%d} (+{remaining}日)"]),legend=dict(orientation="h"),dragmode=False)
-    st.plotly_chart(fig,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+    st.plotly_chart(fig,theme=None,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
     wave=confirmed_n_wave(x)
     if wave:
         a,b,c,target,direction=wave
@@ -526,7 +536,9 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
             visible.append(name)
     ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
     f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=list(dict.fromkeys([labels[j] for j in ticks]+([dlabel] if wave else []))),ticktext=list(dict.fromkeys([labels[j] for j in ticks]+([dlabel] if wave else []))) if wave else [w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
-    st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
+    f.update_xaxes(automargin=True,tickfont=dict(color="#d3deeb"))
+    f.update_yaxes(automargin=True,tickfont=dict(color="#d3deeb"))
+    st.plotly_chart(f,theme=None,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
     st.html('<div class="mn-grid" style="margin-top:0">'+''.join(f'<div><small>{label.replace("（最大12本）","")}</small><b style="color:{color}">{value:,.1f}</b></div>' for label,value,color in levels[:3])+'</div>')
     with st.expander("監視価格・チャートの読み方"):
         for name,val,col in levels:
@@ -589,7 +601,7 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
         p.update_layout(template="plotly_dark",height=180,margin=dict(l=4,r=8,t=28,b=25),title=dict(text="RSI (14)" if kind=="RSI" else "RCI (9)" if kind=="RCI" else "MACD (12,26,9)",font=dict(size=13)),showlegend=kind=="MACD",legend=dict(orientation="h",y=1.02,x=0),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",xaxis=dict(type="category",categoryorder="array",categoryarray=labels,tickmode="array",tickvals=[labels[j] for j in ticks],ticktext=[w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],fixedrange=True),yaxis=dict(side="right",fixedrange=True))
         if kind=="RCI":
             p.update_layout(height=290,margin=dict(l=4,r=18,t=30,b=30))
-        st.plotly_chart(p,use_container_width=True,config={"displayModeBar":False,"staticPlot":True},key=chart_key+"_"+kind+"_"+str(n))
+        st.plotly_chart(p,theme=None,use_container_width=True,config={"displayModeBar":False,"staticPlot":True},key=chart_key+"_"+kind+"_"+str(n))
         if kind=="RSI":
             st.markdown("**RSI：値上がり・値下がりの勢いを見る指標**")
             v=rsi.reindex(w.index).iloc[-1]; prev=rsi.reindex(w.index).iloc[-2] if len(w)>1 else float("nan")
@@ -757,13 +769,13 @@ def regime_panel(x, reference=None, actionable=False, details_only=False):
         if opposed and q[0] in ("トレンド継続","レンジ突破"): reasons.append("一目均衡表と方向不一致")
         if not chosen: reasons.append("相場環境の適用条件未成立")
         if tied or conflict: reasons.append("方向同点・競合")
-        if count<5: reasons.append("全5条件未成立")
+        if count<5: reasons.append("5条件の一部が未達")
         if not actionable: reasons.append("参考分析・新規判断不可")
         status="判断保留" if reasons else q[1]+"候補"
         pending="、".join(label for label,ok in items if not ok)
         cue=" ／ ".join(reasons) if reasons else "条件成立。発注前に価格と許容損失を確認"
         if pending and chosen and not (conflict or tied):
-            cue=cue.replace("全5条件未成立","未達　"+pending)
+            cue=cue.replace("5条件の一部が未達","未達　"+pending)
         st.html(f"""<div class="mn-card"><div class="mn-row"><strong>{status}</strong><em>{regime}</em></div>
         <div class="mn-note">{cue}</div><div class="mn-grid"><div><small>{chosen or '参考'}条件</small><b>{count} / 5</b></div><div><small>ADX · 14</small><b>{av:.1f}</b></div><div><small>RSI · 14</small><b>{rv:.1f}</b></div></div></div>""")
         with st.expander("各戦略の買い・売り条件詳細"):
@@ -1143,7 +1155,7 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
         fig.add_annotation(x=0,y=y,xref="paper",yref="paper",text=label,showarrow=False,xanchor="left",bgcolor="#0b1020",font=dict(size=11,color="#f5c75b"))
     fig.update_xaxes(fixedrange=True)
     fig.update_yaxes(fixedrange=True)
-    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False})
+    st.plotly_chart(fig,theme=None,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False})
     st.caption("赤：上昇足／緑：下落足。RSI 30・70は目安。MACD棒はMACDとシグナルの差。欠損足・休場は横軸から省略。")
     with st.expander("時間論と変化日の候補"):
         peaks=[]
@@ -1182,7 +1194,7 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
                     st.write("監視：高値・安値の更新、転換線と基準線の関係。時間到達だけでは売買しない。")
             tf=go.Figure(go.Bar(x=[str(k)+"本先" for k,v in near],y=[len(v) for k,v in near],marker_color="#eac440",text=[len(v) for k,v in near],textposition="outside"))
             tf.update_layout(template="plotly_dark",height=220,margin=dict(l=5,r=5,t=20,b=25),showlegend=False,dragmode=False,yaxis=dict(title="根拠数",rangemode="tozero",dtick=1,fixedrange=True),xaxis=dict(fixedrange=True))
-            st.plotly_chart(tf,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+            st.plotly_chart(tf,theme=None,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
         else:
             st.info("変化候補なし")
         with st.expander("全候補・起点の詳細",expanded=False):
@@ -1250,7 +1262,7 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
                 cf.add_hline(y=0,line_color="#888")
                 cf.update_layout(template="plotly_dark",height=300,margin=dict(l=5,r=5,t=10,b=30),legend=dict(orientation="h",y=1.12),yaxis=dict(ticksuffix="%",side="right",fixedrange=True),xaxis=dict(fixedrange=True,nticks=4),dragmode=False)
                 st.markdown("**累積収益率の比較**")
-                st.plotly_chart(cf,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+                st.plotly_chart(cf,theme=None,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
             st.caption("前足確定シグナル→次足始値→指定保有本数の終値。重複建玉なし。費用は固定率。逆日歩・信用規制・資金制約・損切り・窓開け時の注文執行は未モデル化。指数は参考値。")
         else:
             st.info("過去検証は分足または日足を選択してください。")
@@ -1520,7 +1532,7 @@ fig.update_layout(
 fig.update_layout(dragmode=False,hovermode=False)
 fig.update_xaxes(fixedrange=True,autorange=True)
 fig.update_yaxes(fixedrange=True,autorange=True)
-st.plotly_chart(fig,use_container_width=True,key="main_fixed_v32_"+ticker+"_"+timeframe+"_"+period,config={"staticPlot":True,"displayModeBar":False,"scrollZoom":False,"doubleClick":False})
+st.plotly_chart(fig,theme=None,use_container_width=True,key="main_fixed_v32_"+ticker+"_"+timeframe+"_"+period,config={"staticPlot":True,"displayModeBar":False,"scrollZoom":False,"doubleClick":False})
 st.caption("ローソク足を最前面に表示。雲・転換線・遅行スパンは「表示する線・追加設定」で切り替えられます。黄色の破線＝最新終値。")
 
 st.subheader("重要価格")
@@ -1582,7 +1594,7 @@ with st.expander("長期時間論・統計検証",expanded=False):
     chart.update_layout(dragmode=False,hovermode=False)
     chart.update_xaxes(fixedrange=True)
     chart.update_yaxes(fixedrange=True)
-    st.plotly_chart(chart,use_container_width=True,config={"staticPlot":True,"displayModeBar":False,"scrollZoom":False,"doubleClick":False})
+    st.plotly_chart(chart,theme=None,use_container_width=True,config={"staticPlot":True,"displayModeBar":False,"scrollZoom":False,"doubleClick":False})
     st.caption("黄色＝高値、青色＝安値。経過本数は下の一覧または表示設定で確認できます。表示本数は分析計算に影響しません。")
     for item in rows[-3:][::-1]:
         st.write(f"**{item['起点']} {item['種類']}**　{item['価格']:,.0f}円 ｜ {item['最新まで']}本")
@@ -1822,7 +1834,7 @@ def render_intraday_live():
         intraday_fig.update_layout(dragmode=False,hovermode=False)
         intraday_fig.update_xaxes(fixedrange=True)
         intraday_fig.update_yaxes(fixedrange=True)
-        st.plotly_chart(intraday_fig,use_container_width=True,
+        st.plotly_chart(intraday_fig,theme=None,use_container_width=True,
             key=f"intraday_fixed_v32_{ticker}_{interval_code}",
             config={"staticPlot":True,"displayModeBar":False,"scrollZoom":False,"doubleClick":False})
         st.caption("雲は実測済みの足に対応する先行スパン1・2を表示。将来26本先の予測雲は表示していません。")
