@@ -1030,13 +1030,14 @@ if page=="セクターモメンタム":
                 st.dataframe(pd.DataFrame([{"企業名":name,"証券コード":code.removesuffix(".T")} for code,name in members.items()]),hide_index=True,use_container_width=True)
     try:
         path=Path(__file__).resolve().parent/"data"/"sector_momentum.csv"
+        rs_history=None
         if path.exists():
             m=pd.read_csv(path)
         elif scope=="公式業種":
             st.caption("保存データ未連携のためETF代理ランキングを暫定計算。日本17分類・米国11分類。東証33業種そのものではありません。売買代金・上昇銘柄比率は未評価。")
             from sector_momentum import ranking
             cached_ranking=st.cache_data(ttl=3600,show_spinner="直近確定日足を取得・計算中")(ranking)
-            m=cached_ranking(market)
+            m,rs_history=cached_ranking(market,with_history=True)
         else:
             raise FileNotFoundError("テーマ構成・保存データ未連携")
         required=["as_of","market","scope","sector","score","coverage","phase","return_5d","return_20d","relative_strength","source"]
@@ -1053,6 +1054,9 @@ if page=="セクターモメンタム":
             z["coverage"]=pd.to_numeric(z.coverage,errors="coerce")
             z=z[z.score.between(0,100)&z.coverage.between(0,100)].sort_values("score",ascending=False)
             st.caption("取得基準時刻："+pd.Timestamp(times[0]).tz_convert("Asia/Tokyo").strftime("%Y/%m/%d %H:%M JST")+"｜過去の保存結果。リアルタイムではありません。")
+            if rs_history is not None:
+                from sector_momentum import show_relative_strength
+                show_relative_strength(rs_history, market)
             if z.empty: st.info("有効なスコアなし")
             for complete,label in [(True,"完全スコア"),(False,"暫定スコア（欠測あり）")]:
                 q=z[z.coverage.eq(100) if complete else z.coverage.lt(100)]
@@ -1061,7 +1065,8 @@ if page=="セクターモメンタム":
                 for rank,(_,v) in enumerate(q.head(10).iterrows(),1):
                     st.markdown(f"**{rank}位 {v.sector} ｜ {v.score:.1f}点**")
                     st.progress(float(v.score)/100)
-                    st.caption(f"{v.phase} ｜ 5日 {v.return_5d} ｜ 20日 {v.return_20d} ｜ 相対強度 {v.relative_strength} ｜ 網羅率 {v.coverage:.0f}%")
+                    rs_label = ("20日RS " + str(v.relative_strength).removesuffix("%") + " pt") if rs_history is not None else f"相対強度 {v.relative_strength}"
+                    st.caption(f"{v.phase} ｜ 5日 {v.return_5d} ｜ 20日 {v.return_20d} ｜ {rs_label} ｜ 網羅率 {v.coverage:.0f}%")
                     st.caption(f"出典: {v.source}")
             st.dataframe(z,hide_index=True,use_container_width=True)
     except FileNotFoundError:
