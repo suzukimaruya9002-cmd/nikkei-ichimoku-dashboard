@@ -4,35 +4,46 @@ import numpy as np
 import plotly.graph_objects as go
 import yfinance as yf
 
-st.set_page_config(page_title="株価｜一目均衡表", page_icon="📈", layout="wide")
-st.markdown("""<style>
-html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"], [data-testid="stSidebar"] {background-color:#050505!important;color:#f4f4f4!important}
-[data-testid="stAppViewContainer"] {background: #050505!important}
-[data-testid="stMetric"] {background:#0b0b0b;border:1px solid #292b35;border-radius:7px;padding:7px 9px}
-[data-testid="stMetricValue"] {color:#f5f5f5!important}
-[data-testid="stMetricDelta"] {color:#f5c400!important}
-[data-testid="stExpander"] {background:#0b0b0b;border-color:#292b35!important}
-[data-testid="stCaptionContainer"] {color:#a5a6b3!important}
-button[kind="primary"] {background:#f4c400!important;color:#080808!important}
-
-.block-container {padding: 4.5rem 0.8rem 3rem;max-width:1200px}
-h1 {font-size:1.5rem!important;margin-bottom:.25rem!important}
-h2 {font-size:1.15rem!important}
-[data-testid="stMetricValue"] {font-size:1.35rem}
-[data-testid="stMetricLabel"] {font-size:.75rem}
-div[data-testid="stHorizontalBlock"] {gap:.4rem}
-@media(max-width:700px) {
-.block-container {padding:4.5rem .55rem 2rem}
-[data-testid="stMetricValue"] {font-size:1.15rem}
-[data-testid="stMetricDelta"] {font-size:.7rem}
-}
-</style>""",unsafe_allow_html=True)
-
-st.markdown("""<style>
-.block-container {padding-top: 5rem !important;}
-@media(max-width:700px){.block-container {padding-top: 5.5rem !important;}}
-</style>""", unsafe_allow_html=True)
-st.title("株価｜一目均衡表")
+st.set_page_config(page_title="市場ノート｜株価と一目均衡表", page_icon="📈", layout="wide", initial_sidebar_state="collapsed")
+st.html("""<style>
+:root{--ink:#eef4fb;--soft:#afc1d4;--line:#273646;--mint:#58e1bf;--night:#090f18}
+[data-testid=stAppViewContainer],[data-testid=stHeader],[data-testid=stSidebar],[data-testid=stApp]{background:var(--night)!important;color:var(--ink)!important}
+.block-container{padding:4.1rem 1rem 4rem!important;max-width:940px}
+[data-testid=stVerticalBlock]{gap:.72rem}
+[data-testid=stMarkdownContainer] p,[data-testid=stWidgetLabel] p,summary p,[role=tab] p,h1,h2,h3{color:var(--ink)!important}
+[data-testid=stCaptionContainer] p,[data-testid=stCaptionContainer]{color:var(--soft)!important;font-size:.84rem!important}
+[data-testid=stAlert] {background:#182535!important;border-radius:10px}
+[data-testid=stAlert] p{color:#ffdc91!important}
+[data-testid=stMetric],details{background:#101b29;border:1px solid var(--line)!important;border-radius:12px!important}
+[data-testid=stMetric]{padding:10px}
+[data-testid=stMetricValue]{font-size:1.3rem;color:var(--ink)}
+[data-testid=stExpander] summary:hover{background:#1a2a3e}
+[data-testid=stSelectbox] [data-baseweb=select]>div,button[kind=secondary],button[kind=primary]{background:#152234!important;border:1px solid #314458!important;color:var(--ink)!important;border-radius:10px}
+[data-testid=stSelectbox] svg{fill:var(--soft)}
+[role=tab][aria-selected=true] p{color:var(--mint)!important;font-weight:700}
+[data-baseweb=tab-highlight]{background:var(--mint)!important}
+[data-testid=stRadio] [role=radiogroup]{display:flex;gap:4px;padding:4px;border-radius:13px;background:#101b29}
+[data-testid=stRadio] [role=radiogroup] label{flex:1 1 auto;justify-content:center;margin:0!important;min-height:34px;padding:4px 6px;border-radius:9px;gap:0}
+[data-testid=stRadio] [role=radiogroup] label>div:first-child{position:absolute;opacity:0;width:1px}
+[data-testid=stRadio] [role=radiogroup] label>div:last-child{padding:0!important}
+[data-testid=stRadio] [role=radiogroup] label p{font-size:14px;color:var(--soft)!important}
+[data-testid=stRadio] label:has(input:checked){background:#24443f}
+[data-testid=stRadio] label:has(input:checked) p{color:#84f2d6!important;font-weight:700}
+[data-testid=stRadio] label:focus-within{outline:1px solid #57c8b5}
+h1,h2,h3{font-size:1.14rem!important;padding:.45rem 0!important}
+.mn-top,.mn-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mn-top{font-weight:750;font-size:21px;letter-spacing:.03em;color:var(--ink)}
+.mn-top small,.mn-card small,.mn-grid small{display:block;color:#b5c6d9;font-size:12px;font-weight:500}
+.mn-top i{display:inline-block;width:17px;height:17px;background:linear-gradient(135deg,#52dfc1 47%,transparent 47% 57%,#52dfc1 57%);margin-right:9px;border-radius:4px}
+.mn-card{padding:16px;border-radius:16px;border:1px solid #304253;background:linear-gradient(120deg,#142a34,#101a2b 80%);font-variant-numeric:tabular-nums;color:var(--ink);line-height:1.6}
+.mn-card strong{font-size:21px;color:#f6fbff}
+.mn-card em{font-style:normal;font-size:13px;font-weight:650;color:var(--mint);background:#143936;border-radius:7px;padding:3px 8px}
+.mn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;border-top:1px solid #314453;padding-top:10px;margin-top:12px}
+.mn-grid b{font-size:clamp(15px,4.2vw,21px);font-weight:650;letter-spacing:-.02em}
+.mn-note{font-size:14px;color:#d6e5ef;margin-top:8px}
+@media(max-width:600px){.block-container{padding:3.8rem .7rem 3rem!important}.mn-card{padding:12px}[data-testid=stRadio] [role=radiogroup] label p{font-size:13px}[data-testid=stRadio] [role=radiogroup] label{padding:4px}}
+</style>""")
+st.html(f"""<div class="mn-top"><span><i></i>市場ノート</span><small>{pd.Timestamp.now(tz='Asia/Tokyo'):%Y.%m.%d}　JST</small></div>""")
 @st.cache_data(ttl=60,show_spinner=False)
 def gold_spot_quote():
     import json
@@ -451,6 +462,7 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     unit=" USD/oz" if sym=="XAUUSD=X" else "円"
     chart_key="strategy_"+sym+("_day" if intraday else "_swing")
     options=[12,24,48,78] if intraday else [15,30,60]
+    if between is not None: between()
     n=st.radio("表示本数",options,index=1,horizontal=True,key=chart_key+"_window_v29")
     indicator_history=x.Close.astype(float).copy()
     if intraday and sym!="XAUUSD=X":
@@ -515,47 +527,48 @@ def strategy_chart(x,levels,intraday=False,sym=None,between=None):
     ticks=sorted(set(round(j*(len(w)-1)/4) for j in range(5)))
     f.update_layout(template="plotly_dark",height=350,margin=dict(l=4,r=8,t=12,b=30),showlegend=False,xaxis_rangeslider_visible=False,xaxis=dict(type="category",tickmode="array",tickvals=list(dict.fromkeys([labels[j] for j in ticks]+([dlabel] if wave else []))),ticktext=list(dict.fromkeys([labels[j] for j in ticks]+([dlabel] if wave else []))) if wave else [w.index[j].strftime("%H:%M" if intraday else "%m/%d") for j in ticks],tickangle=0,fixedrange=True),yaxis=dict(side="right",tickformat=",.1f",nticks=6,range=[bottom,top],fixedrange=True),paper_bgcolor="#0b1020",plot_bgcolor="#0b1020",dragmode=False,hovermode=False)
     st.plotly_chart(f,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False,"doubleClick":False},key=chart_key+"_fixed_v29_"+str(n))
-    st.caption("表示範囲はローソク足に合わせて自動調整。遠い価格は下に表示。")
-    for name,val,col in levels:
-        delta=(float(val)/float(w.Close.iloc[-1])-1)*100
-        direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
-        st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
-    if not intraday:
-        st.markdown("**一目均衡表の雲**")
-        st.markdown('<span style="color:#86efac">━ 先行スパンA</span>：転換線と基準線の平均を26期間先に表示。<br><span style="color:#fca5a5">━ 先行スパンB</span>：過去52期間の高値・安値の中間値を26期間先に表示。',unsafe_allow_html=True)
-        st.caption("灰色帯は両スパンの間。株価が雲の上なら上昇優勢、下なら下降優勢、内部なら方向不明瞭の目安。雲は支持・抵抗帯の候補であり、厚さだけで強さは確定しない。")
-        if pd.notna(sa.iloc[-1]) and pd.notna(sb.iloc[-1]):
-            cloud_lo,cloud_hi=sorted([float(sa.iloc[-1]),float(sb.iloc[-1])])
-            close=float(w.Close.iloc[-1])
-            position="雲の上" if close>cloud_hi else "雲の下" if close<cloud_lo else "雲の中"
-            st.write(f"現在の株価：{position} ｜ 雲下限 {cloud_lo:,.1f}{unit} ～ 上限 {cloud_hi:,.1f}{unit}")
-        else:
-            st.caption("現在位置の雲は履歴不足のため判定不可。")
-        st.caption("黄色ABC：確定ピボットによるN波動候補。")
-        if wave:
-            a,b,c,target,direction=wave
-            st.write(f"N波動候補：{'上昇' if direction>0 else '下降'} ｜ A {a[1]:,.1f} → B {b[1]:,.1f} → C {c[1]:,.1f} → D（予想） {target:,.1f}{unit}")
-            st.caption("N値＝C＋B−A。左右2本で確定した直近最大11組の転換点候補を探索。C突破・目標到達済みは除外する暫定抽出法。黄色点線C→Dは価格・時間の仮説。目標到達は未確定。");
-            st.caption(f"D予想日：{ddate:%Y/%m/%d}（{dstatus}）。A→BとC→Dの間隔を同じ{dsteps}取引日間隔と仮定。将来日は平日換算で休場日未補正。")
-        else: st.caption("有効なN波動候補なし：確定転換点不足、押し・戻り条件不成立、C突破による無効化、N値到達済み、予想期限経過、または表示範囲不足。")
-    if not intraday:
-        st.markdown("**VWAP・AVWAP（総合分析用）**")
-        if not vwaps:
-            st.caption("指数・金スポットは実約定出来高がないため非表示。株式は有効な出来高不足時も非表示。")
-        for name,series,col,origin in vwaps:
-            value=float(series.iloc[-1])
-            delta=(float(x.Close.iloc[-1])/value-1)*100
-            st.markdown(f'<div style="margin:8px 0"><span style="color:{col};font-weight:600">━ {name}</span>：{value:,.2f}{unit}（株価乖離 {delta:+.2f}%）｜起点：{origin}</div>',unsafe_allow_html=True)
-        if vwaps:
-            st.caption("日足の典型価格（高値＋安値＋終値）÷3を出来高加重した近似値。高安は左右2本で確定。既存の一目単独・売買条件には混ぜず、参考表示のみ。")
-    if between is not None: between()
+    st.html('<div class="mn-grid" style="margin-top:0">'+''.join(f'<div><small>{label.replace("（最大12本）","")}</small><b style="color:{color}">{value:,.1f}</b></div>' for label,value,color in levels[:3])+'</div>')
+    with st.expander("監視価格・チャートの読み方"):
+        for name,val,col in levels:
+            delta=(float(val)/float(w.Close.iloc[-1])-1)*100
+            direction="↑ 画面外" if val>top else "↓ 画面外" if val<bottom else "━"
+            st.markdown(f'<div style="display:flex;justify-content:space-between;gap:6px;font-size:14px"><span style="color:{col}">{direction} {name}</span><b>{val:,.1f}{unit} ({delta:+.2f}%)</b></div>',unsafe_allow_html=True)
+        if not intraday:
+            st.markdown("**一目均衡表の雲**")
+            st.markdown('<span style="color:#86efac">━ 先行スパンA</span>：転換線と基準線の平均を26期間先に表示。<br><span style="color:#fca5a5">━ 先行スパンB</span>：過去52期間の高値・安値の中間値を26期間先に表示。',unsafe_allow_html=True)
+            st.caption("灰色帯は両スパンの間。株価が雲の上なら上昇優勢、下なら下降優勢、内部なら方向不明瞭の目安。雲は支持・抵抗帯の候補であり、厚さだけで強さは確定しない。")
+            if pd.notna(sa.iloc[-1]) and pd.notna(sb.iloc[-1]):
+                cloud_lo,cloud_hi=sorted([float(sa.iloc[-1]),float(sb.iloc[-1])])
+                close=float(w.Close.iloc[-1])
+                position="雲の上" if close>cloud_hi else "雲の下" if close<cloud_lo else "雲の中"
+                st.write(f"現在の株価：{position} ｜ 雲下限 {cloud_lo:,.1f}{unit} ～ 上限 {cloud_hi:,.1f}{unit}")
+            else:
+                st.caption("現在位置の雲は履歴不足のため判定不可。")
+            st.caption("黄色ABC：確定ピボットによるN波動候補。")
+            if wave:
+                a,b,c,target,direction=wave
+                st.write(f"N波動候補：{'上昇' if direction>0 else '下降'} ｜ A {a[1]:,.1f} → B {b[1]:,.1f} → C {c[1]:,.1f} → D（予想） {target:,.1f}{unit}")
+                st.caption("N値＝C＋B−A。左右2本で確定した直近最大11組の転換点候補を探索。C突破・目標到達済みは除外する暫定抽出法。黄色点線C→Dは価格・時間の仮説。目標到達は未確定。");
+                st.caption(f"D予想日：{ddate:%Y/%m/%d}（{dstatus}）。A→BとC→Dの間隔を同じ{dsteps}取引日間隔と仮定。将来日は平日換算で休場日未補正。")
+            else: st.caption("有効なN波動候補なし：確定転換点不足、押し・戻り条件不成立、C突破による無効化、N値到達済み、予想期限経過、または表示範囲不足。")
+        if not intraday:
+            st.markdown("**VWAP・AVWAP（総合分析用）**")
+            if not vwaps:
+                st.caption("指数・金スポットは実約定出来高がないため非表示。株式は有効な出来高不足時も非表示。")
+            for name,series,col,origin in vwaps:
+                value=float(series.iloc[-1])
+                delta=(float(x.Close.iloc[-1])/value-1)*100
+                st.markdown(f'<div style="margin:8px 0"><span style="color:{col};font-weight:600">━ {name}</span>：{value:,.2f}{unit}（株価乖離 {delta:+.2f}%）｜起点：{origin}</div>',unsafe_allow_html=True)
+            if vwaps:
+                st.caption("日足の典型価格（高値＋安値＋終値）÷3を出来高加重した近似値。高安は左右2本で確定。既存の一目単独・売買条件には混ぜず、参考表示のみ。")
     # Calculate on full available history, then align to the visible candles.
     c=indicator_history
     rsi,rci=oscillator_series(c)
     macd=c.ewm(span=12,adjust=False,min_periods=12).mean()-c.ewm(span=26,adjust=False,min_periods=26).mean()
     signal=macd.ewm(span=9,adjust=False,min_periods=9).mean()
     hist=macd-signal
-    for kind in ("RSI","MACD","RCI"):
+    indicator=st.radio("補助指標",["非表示","RSI","MACD","RCI"],horizontal=True,key=chart_key+"_indicator",label_visibility="collapsed")
+    for kind in ([] if indicator=="非表示" else [indicator]):
         p=go.Figure()
         if kind=="RSI":
             p.add_scatter(x=labels,y=rsi.reindex(w.index),name="RSI 14",line=dict(color="#c084fc"))
@@ -728,25 +741,7 @@ def regime_panel(x, reference=None, actionable=False, details_only=False):
             st.markdown("**相場判定の根拠**")
             st.write(("直前のバンド収縮と20本高安突破" if breakout_ready else "転換条件が4つ以上成立" if reversal_ready else "ADX・DI・MA傾きが上昇方向で一致" if rising else "ADX・DI・MA傾きが下降方向で一致" if falling else "ADX20未満かつMA傾きが小さい" if flat else "明確な環境条件が成立していない")+"。")
         return
-    with st.container(border=True):
-        st.subheader("現在の相場："+regime)
-        a,b=st.columns(2)
-        a.metric("ADX (14)",f"{av:.1f}")
-        a.caption("トレンドが強い" if av>=25 else "トレンドが弱い" if av<20 else "移行帯")
-        b.metric("RSI (14)",f"{rv:.1f}")
-        b.caption("売られすぎ圏" if rv<=30 else "買われすぎ圏" if rv>=70 else "中間圏")
-        st.divider()
-        st.markdown("**相場別戦略の成立状況**")
-        for n in names:
-            q=best[n]; count=score(strategies[q])
-            tied=score(strategies[(n,"買い")])==score(strategies[(n,"売り")])
-            direction="中立" if tied else q[1]
-            st.markdown(f"**{n}（{direction}）**　{count}/5")
-            color="#94a3b8" if tied else "#22c55e" if q[1]=="買い" else "#ef4444"
-            blocks="".join(f'<span style="flex:1;height:9px;border-radius:5px;background:{color if j<count else "#34343c"}"></span>' for j in range(5))
-            st.markdown(f'<div style="display:flex;gap:4px;margin-bottom:10px">{blocks}</div>',unsafe_allow_html=True)
-        st.divider()
-        st.markdown("**適用戦略："+(chosen or "未確定")+"**")
+    with st.container():
         peak=max(score(strategies[q]) for q in best.values())
         candidates=[q for q in best.values() if score(strategies[q])==peak]
         q=best[chosen] if chosen else candidates[0]
@@ -754,60 +749,31 @@ def regime_panel(x, reference=None, actionable=False, details_only=False):
         items=strategies[q]; count=score(items)
         tied=score(strategies[(q[0],"買い")])==score(strategies[(q[0],"売り")])
         conflict=not chosen and len({v[1] for v in candidates})>1
-        if not chosen:
-            st.write("最有力戦略："+ "、".join(v[0] for v in candidates))
-        decision="中立（方向同点・競合）" if tied or conflict else "見送り" if count<3 else q[1]+"準備" if count==3 else q[1]+"監視" if count==4 else q[1]+"エントリー候補"
-        st.markdown("**"+decision+"**")
-        st.write("条件成立："+str(count)+"/5")
-        for candidate in ([q] if chosen else candidates):
-            directions=("買い","売り") if score(strategies[(candidate[0],"買い")])==score(strategies[(candidate[0],"売り")]) else (candidate[1],)
-            for direction in directions:
-                missing=[n for n,v in strategies[(candidate[0],direction)] if not v]
-                st.markdown("**"+candidate[0]+"｜"+direction+"**")
-                st.markdown("**不足条件**")
-                for label in missing:
-                    st.markdown("- "+label)
-                if not missing: st.write("なし")
         opposed=False
         if reference is None:
-            st.divider()
-            st.markdown("**一目均衡表との重ね合わせ**")
-            ib=sum(ich_buy); isell=sum(ich_sell)
-            if ich_valid:
-                st.write(f"買い {ib}/3 ｜ 売り {isell}/3")
-                for label,u,v in zip(["雲の上下","転換線と基準線","遅行線と26本前の高安"],ich_buy,ich_sell):
-                    st.write(label+"："+("買い" if u else "売り" if v else "中立"))
-                st.write(f"転換線 {tv:,.2f} ｜ 基準線 {kv:,.2f}")
-                st.write(f"雲の上限 {max(ca,cb):,.2f} ｜ 下限 {min(ca,cb):,.2f}")
-                st.caption("遅行線は26本前の高安との比較。雲は現在位置に対応する先行スパン。")
-            else: st.write("一目均衡表：履歴不足")
-            aligned=ich_valid and (ib>isell if q[1]=="買い" else isell>ib)
+            ib,isell=sum(ich_buy),sum(ich_sell)
             opposed=ich_valid and (isell>ib if q[1]=="買い" else ib>isell)
-            wave=confirmed_n_wave(x)
-            if wave:
-                a,b,c,target,wd=wave
-                st.write(f"N波動候補：{'上昇' if wd>0 else '下降'} ｜ N値 {target:,.2f}")
-                st.caption("戦略方向と"+("一致" if (wd>0)==(q[1]=="買い") else "不一致")+"。参考情報であり注文条件には未追加。")
-            st.write("総合判断："+("方向競合・中立" if tied or conflict else "一目と方向一致" if aligned else "一目と逆方向・注意" if opposed else "一目の方向未確定"))
         reasons=[]
         if opposed and q[0] in ("トレンド継続","レンジ突破"): reasons.append("一目均衡表と方向不一致")
         if not chosen: reasons.append("相場環境の適用条件未成立")
         if tied or conflict: reasons.append("方向同点・競合")
         if count<5: reasons.append("全5条件未成立")
         if not actionable: reasons.append("参考分析・新規判断不可")
-        st.divider()
-        st.markdown("**実際の注文判断**")
-        st.write("保留" if reasons else q[1]+"エントリー候補（注文未実行）")
-        if reasons:
-            st.caption("保留理由")
-            for reason in reasons: st.markdown("- "+reason)
-        st.caption("0〜2：見送り／3：準備／4：監視／5：候補。相場環境・データ品質の制約は別途適用。")
+        status="判断保留" if reasons else q[1]+"候補"
+        pending="、".join(label for label,ok in items if not ok)
+        cue=" ／ ".join(reasons) if reasons else "条件成立。発注前に価格と許容損失を確認"
+        if pending and chosen and not (conflict or tied):
+            cue=cue.replace("全5条件未成立","未達　"+pending)
+        st.html(f"""<div class="mn-card"><div class="mn-row"><strong>{status}</strong><em>{regime}</em></div>
+        <div class="mn-note">{cue}</div><div class="mn-grid"><div><small>{chosen or '参考'}条件</small><b>{count} / 5</b></div><div><small>ADX · 14</small><b>{av:.1f}</b></div><div><small>RSI · 14</small><b>{rv:.1f}</b></div></div></div>""")
         with st.expander("各戦略の買い・売り条件詳細"):
             for (n,direction),items in strategies.items():
                 st.write(n+"・"+direction)
                 for label,v in items: st.write(("✓ " if v else "○ ")+label)
             st.caption(f"RCI(9) {rci.iloc[-1]:.1f} ｜ Stoch %K {k.iloc[-1]:.1f} / %D {d.iloc[-1]:.1f} ｜ BB ±2σ {lower.iloc[-1]:.1f}〜{upper.iloc[-1]:.1f}")
-        st.caption("確定足ベースの暫定ルール。成立数は勝率ではない。バックテスト未実施。")
+        if reference is None and ich_valid:
+            st.caption(f"一目　買い {ib}/3　売り {isell}/3　｜　転換 {tv:,.1f}　基準 {kv:,.1f}")
+        st.caption("暫定判定　／　勝率未検証・発注なし")
 
 def render_daytrade(sym):
     try:
@@ -856,19 +822,11 @@ def render_daytrade(sym):
         if vwap is not None: levels.append(("当日VWAP",vwap,"#38bdf8"))
         strategy_chart(z,levels,True,sym=sym,between=lambda: regime_panel(z,reference=ref,actionable=fresh))
         regime_panel(z,reference=ref,actionable=fresh,details_only=True)
-        with st.expander("従来の7条件判定（比較用）"):
-            st.caption('追加指標：'+' ｜ '.join(f'{label}：'+('買い' if u else '売り' if v else '中立') for label,u,v in osc))
-            st.caption('旧5条件：買い '+str(sum(bull))+'/5、売り '+str(sum(bear))+'/5')
-            st.write("**"+("買い監視" if nb>=5 and nb>ns else "売り監視" if ns>=5 and ns>nb else "見送り")+"（参考方向）**")
-            st.progress(nb/7,text=f"買い条件 {nb}/7")
-            st.progress(ns/7,text=f"売り条件 {ns}/7")
-        st.caption("前営業日高安の突破を監視。5分足の一目・MACD・RSI・RCI・VWAP（出来高なしはMA20）による暫定判定。当日完結。勝率未検証。")
     except Exception as e:
         st.warning(f"デイトレ判定保留：{e}")
 def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
     swing_now=swing_datetime.now(swing_zone("Asia/Tokyo"))
-    with st.container(border=True):
-        st.markdown(f"**{swing_name}**")
+    with st.container():
         if swing_sym=="XAUUSD=X":
             st.markdown("[TradingView XAUUSD（ICE）で価格確認](https://jp.tradingview.com/symbols/XAUUSD/)")
             gp=None; gfresh=False
@@ -970,56 +928,18 @@ def render_strategy_symbol(swing_sym,swing_name,strategy_mode):
             levels=[("上抜け監視",up,"#22c55e"),("確定終値",p,"#f5c400"),("下抜け監視",down,"#ef4444")]
             strategy_chart(x,levels,sym=swing_sym,between=lambda: regime_panel(x,actionable=not gold and not manual))
             regime_panel(x,actionable=not gold and not manual,details_only=True)
-            time_price_panel(x,unit,swing_sym,allow=not manual and not gold)
-            with st.expander("従来の7条件判定（比較用）"):
-                st.write("一目均衡表："+("上昇" if bull else "下落" if bear else "混在"))
-                checks=[("雲",p>top,p<bot),("転換線・基準線",t.iloc[-1]>k.iloc[-1],t.iloc[-1]<k.iloc[-1]),("遅行スパン（簡易）",p>c.iloc[-27],p<c.iloc[-27]),("MACD",m.iloc[-1]>sig.iloc[-1],m.iloc[-1]<sig.iloc[-1]),("20日移動平均",p>c.rolling(20).mean().iloc[-1],p<c.rolling(20).mean().iloc[-1])]
-                st.caption(f'旧5条件：買い {sum(int(u) for _,u,v in checks)}/5、売り {sum(int(v) for _,u,v in checks)}/5')
-                checks+=oscillator_checks(c)
-                nb=sum(int(u) for _,u,v in checks); ns=sum(int(v) for _,u,v in checks)
-                buy=nb>=5 and nb>ns
-                sell=ns>=5 and ns>nb
-                diff=nb-ns
-                level=3+(3 if diff>=5 else 2 if diff>=3 else 1 if diff>=1 else -3 if diff<=-5 else -2 if diff<=-3 else -1 if diff<=-1 else 0)
-                names=["強い売り候補","売り候補","売り準備","中立","買い準備","買い候補","強い買い候補"]
-                colors=["#b91c1c","#ef4444","#d9a0a0","#777777","#86b99a","#22c55e","#15803d"]
-                cells="".join(f'<div style="flex:1;text-align:center;min-width:0"><div style="height:12px;background:{col};border-radius:3px;opacity:{1 if j==level else .42};outline:{ "2px solid white" if j==level else "none"}"></div><div style="font-size:13px;height:18px">{ "▲" if j==level else "&nbsp;"}</div></div>' for j,col in enumerate(colors))
-                st.markdown(f'<div style="font-size:20px;font-weight:700;color:{colors[level]}">{names[level]}</div><div style="display:flex;gap:4px;margin-top:10px">{cells}</div><div style="display:flex;justify-content:space-between;font-size:12px"><span>売り</span><span>中立</span><span>買い</span></div>',unsafe_allow_html=True)
-                for label,count,col in [("買い条件",nb,"#22c55e"),("売り条件",ns,"#ef4444")]:
-                    blocks="".join(f'<span style="flex:1;height:9px;border-radius:3px;background:{col if j<count else "#34343c"}"></span>' for j in range(len(checks)))
-                    st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:13px"><span>{label}</span><b>{count}/7</b></div><div style="display:flex;gap:4px;margin:4px 0 10px">{blocks}</div>',unsafe_allow_html=True)
-                if gold: st.caption("金スポットの確定・最新営業日は取引所と未照合。以下は参考方向のみ。")
-                st.markdown("**"+("参考判断：" if gold or manual else "注文判断：")+("買い監視" if buy else "売り監視" if sell else "見送り")+"**")
-                with st.expander("条件別の判定・不足条件"):
-                    for label,u,v in checks:
-                        st.write(f"{label}：{'🟢 買い' if u else '🔴 売り' if v else '⚪ 中立'}")
-                    st.caption("買い不足："+("、".join(label for label,u,v in checks if not u) or "なし"))
-                    st.caption("売り不足："+("、".join(label for label,u,v in checks if not v) or "なし"))
-                st.caption("方向性は買い条件数−売り条件数による暫定7段階。確率・勝率ではありません。注文判断は7条件中5以上の暫定監視候補。勝率未検証。RSIは50、RCIは0を方向判定の境界とする。")
-            with st.expander("従来型の仮想入口・損切り・利確（比較用）"):
-                if buy or sell:
-                    entry=up if buy else down
-                    risk=max(atr,1)
-                    stop=entry-risk if buy else entry+risk
-                    target=entry+2*risk if buy else entry-2*risk
-                    st.write(f"仮想入口 {entry:,.1f}{unit}")
-                    st.write(f"損切り {stop:,.1f}{unit} ｜ 利確 {target:,.1f}{unit}")
-                    if swing_sym not in ["^N225","XAUUSD=X"]:
-                        shares=100*swing_math.floor(7500/(risk*100))
-                        st.caption(f"損失予算7,500円での株数上限（費用前）: {shares}株")
-                        if shares==0: st.warning("100株では予算超過：見送り")
-                    else: st.caption("参考水準。実際の注文価格・契約数量・証拠金は取引商品ごとに異なります。")
-                    st.caption("次の営業日の突破確認が条件。仮説の保有期限10営業日。")
+            with st.expander("一目均衡表の時間・値幅と監視期限"):
+                time_price_panel(x,unit,swing_sym,allow=not manual and not gold)
             st.caption("信用需給・決算・海外市場・費用は未反映。勝率未検証。自動発注なし。")
         except Exception as e:
             st.warning(f"判定保留：{e}")
 
-page=st.radio("画面を選択",["デイトレ戦略","スイング戦略","自由分析","仮想売買・戦略検証","セクターモメンタム"],horizontal=True,key="dashboard_page")
+nav={"業種":"セクターモメンタム","スイング":"スイング戦略","デイトレ":"デイトレ戦略","分析":"自由分析","検証":"仮想売買・戦略検証"}
+page=nav[st.radio("画面を選択",list(nav),horizontal=True,key="mn_page",label_visibility="collapsed")]
 if page=="セクターモメンタム":
-    st.header("セクターモメンタム")
-    st.caption("日米セクターの相対強度とランキング・投資テーマの構成企業。")
-    market=st.radio("市場",["日本","米国"],horizontal=True,key="momentum_market")
-    scope=st.radio("分類",["公式業種","投資テーマ"],horizontal=True,key="momentum_scope")
+    pick=st.radio("市場・分類",["日本株","米国株","投資テーマ"],horizontal=True,key="market_pick",label_visibility="collapsed")
+    scope="投資テーマ" if pick=="投資テーマ" else "公式業種"
+    market=st.radio("対象市場",["日本","米国"],horizontal=True) if scope=="投資テーマ" else pick[:2]
     from pathlib import Path
     if scope=="投資テーマ":
         from sector_momentum import THEMES
@@ -1034,7 +954,6 @@ if page=="セクターモメンタム":
         if path.exists():
             m=pd.read_csv(path)
         elif scope=="公式業種":
-            st.caption("保存データ未連携のためETF代理ランキングを暫定計算。日本17分類・米国11分類。東証33業種そのものではありません。売買代金・上昇銘柄比率は未評価。")
             # Load both functions from the same deployed source on each Streamlit rerun.
             import runpy
             sector_api=runpy.run_path(str(Path(__file__).resolve().with_name("sector_momentum.py")))
@@ -1056,7 +975,8 @@ if page=="セクターモメンタム":
             z["score"]=pd.to_numeric(z.score,errors="coerce")
             z["coverage"]=pd.to_numeric(z.coverage,errors="coerce")
             z=z[z.score.between(0,100)&z.coverage.between(0,100)].sort_values("score",ascending=False)
-            st.caption("基準時刻："+pd.Timestamp(times[0]).tz_convert("Asia/Tokyo").strftime("%Y/%m/%d %H:%M JST")+"｜リアルタイムではありません。")
+            if rs_history is None:
+                st.caption("基準時刻："+pd.Timestamp(times[0]).tz_convert("Asia/Tokyo").strftime("%Y/%m/%d %H:%M JST")+"｜リアルタイムではありません。")
             if rs_history is not None:
                 try:
                     phases=sector_api["show_momentum"](z,rs_history,market)
@@ -1068,22 +988,18 @@ if page=="セクターモメンタム":
                 except Exception as chart_error:
                     st.warning(f"相対強度の描画エラー：{chart_error}")
             if z.empty: st.info("有効なスコアなし")
-            for complete,label in [(True,"完全スコア"),(False,"暫定スコア（欠測あり）")]:
-                q=z[z.coverage.eq(100) if complete else z.coverage.lt(100)]
-                if q.empty: continue
-                st.subheader(label)
-                for rank,(_,v) in enumerate(q.head(10).iterrows(),1):
-                    st.markdown(f"**{rank}位 {v.sector} ｜ {v.score:.1f}点**")
-                    st.progress(float(v.score)/100)
-                    rs_label = ("20日RS " + str(v.relative_strength).removesuffix("%") + " pt") if rs_history is not None else f"相対強度 {v.relative_strength}"
-                    st.caption(f"{v.phase} ｜ 5日 {v.return_5d} ｜ 20日 {v.return_20d} ｜ {rs_label} ｜ 網羅率 {v.coverage:.0f}%")
-                    st.caption(f"出典: {v.source}")
-            st.dataframe(z,hide_index=True,use_container_width=True)
+            if rs_history is None:
+                st.dataframe(z,hide_index=True,use_container_width=True)
+            else:
+                with st.expander("集計データ・出典"):
+                    st.dataframe(z,hide_index=True,use_container_width=True)
     except FileNotFoundError:
         st.info("自動分析の保存データがまだ連携されていません。架空のランキングは表示しません。")
     except Exception as e:
         st.warning(f"保存結果の読込保留: {e}")
-    with st.expander("評価方法・分析予定"):
+    with st.expander("判定基準と注意点"):
+        st.write("Yahoo Financeの調整後終値を使用。現地当日を除外。日本は東証33業種を17の業種ETFで代用し、米国は11業種ETFを使用。")
+        st.write("初動・上昇転換で5日騰落率と20日RS前日差がプラスの業種を抽出。5条件達成を優先し、次に20日RS前週差の降順で表示。5日で5%以上上昇すると注意を表示。")
         st.write("5日騰落率20点、20日騰落率20点、相対強度20点、売買代金増加20点、上昇銘柄比率10点、加速10点（暫定）。")
         st.write("局面は低迷・初動・上昇転換・上昇継続・減速・失速の6分類。前週差は5営業日前と比較し、局面判定には常に20日RSの変化を使用します。")
         st.caption("売買代金の増加は純資金流入を意味しません。配点の有効性は未検証。")
@@ -1096,20 +1012,16 @@ if page=="仮想売買・戦略検証":
 if page in ("デイトレ戦略","スイング戦略"):
     strategy_mode="デイトレ" if page=="デイトレ戦略" else "スイング"
     st.session_state["strategy_style"]=strategy_mode
-    st.caption("当日完結。5分足の方向・監視価格・損切り候補を確認。" if strategy_mode=="デイトレ" else "数日〜数週間。確定日足の方向・監視価格・損切り候補を確認。")
-    st.subheader("今日の売買戦略｜4対象 v3.15")
-    st.caption("12/7の報告を初期掲載。下の自動判定は別の簡易モデルで、朝夕のChatGPT報告とは区別します。")
-    with st.expander("12/7報告・固定検証記録",expanded=False):
-        st.markdown("**イビデン：見送り**｜5,692円割れ・6,052円回復を監視。")
-        st.markdown("**フジクラ：戻り売り監視**｜2,400円付近で失速確認後、仮想売建2,400円、損切り2,470円、利確2,240円。新規期限12/10。")
-        st.markdown("**日経平均：見送り**｜59,329円割れ・60,738円回復を監視。")
-        st.caption("2026/12/7時点の仮説。現在の注文指示ではありません。")
-    if st.button("最新データ再取得（全対象）",key="day_refresh"):
-        daytrade_data.clear()
-        swing_daily.clear()
-        gold_spot_quote.clear()
-        gold_candles.clear()
-    st.toggle("日本株・日経平均を1分ごとに自動更新",value=True,key="strategy_autorefresh")
+    targets={"日経平均":"^N225","フジクラ":"5803.T","イビデン":"4062.T","金":"XAUUSD=X"}
+    instrument=st.radio("銘柄",list(targets),key="mn_symbol",horizontal=True,label_visibility="collapsed")
+    result_slot=st.container()
+    with st.expander("データ更新・自動更新の設定"):
+        if st.button("最新データ再取得（全対象）",key="day_refresh"):
+            daytrade_data.clear()
+            swing_daily.clear()
+            gold_spot_quote.clear()
+            gold_candles.clear()
+        st.toggle("日本株・日経平均を1分ごとに自動更新",value=True,key="strategy_autorefresh")
     with st.expander("緊急用：欠損した確定終値だけを入力"):
         st.caption("証券会社の現物市場の確定終値を確認して入力。日付・高安の整合性を検証し、欠損時だけ補完。セッション内の参考分析です。")
         st.date_input("確定日足の日付",value=(pd.Timestamp.now(tz="Asia/Tokyo")-pd.Timedelta(days=1)).date(),key="emergency_close_date")
@@ -1135,17 +1047,12 @@ if page in ("デイトレ戦略","スイング戦略"):
                     st.caption(f"{csv_name}：{len(d)}本、最新 {d.index[-1]:%Y/%m/%d}。提供元・銘柄・確定値は利用者確認。")
                 except Exception as e: st.warning(f"CSV読込不可：{e}")
 
-    @st.fragment(run_every="60s" if st.session_state.strategy_autorefresh else None)
+    @st.fragment(run_every="60s" if st.session_state.strategy_autorefresh and instrument!="金" else None)
     def refresh_japan_strategy():
-        st.caption("分析画面の最終実行 "+pd.Timestamp.now(tz="Asia/Tokyo").strftime("%Y/%m/%d %H:%M:%S JST")+" ｜ 最新足の日付とは別")
-        for sym,name in [("4062.T","イビデン"),("5803.T","フジクラ"),("^N225","日経平均")]:
-            render_strategy_symbol(sym,name,st.session_state.strategy_style)
-    refresh_japan_strategy()
-    render_strategy_symbol("XAUUSD=X","ゴールド（XAUUSD）",strategy_mode)
-    st.caption("ゴールドの履歴は配信元のアクセス制限を尊重し、1分ごとの自動再取得対象外。")
+        render_strategy_symbol(targets[instrument],instrument,st.session_state.strategy_style)
+    with result_slot:
+        refresh_japan_strategy()
     st.stop()
-st.subheader("自由分析")
-st.caption("銘柄・時間足を選び、個別に分析します。15分足で方向、5分足で候補、1分足でタイミングを確認する使い方もあります（未検証）。")
 if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=True, key="main_analysis_mode") == "総合分析":
     import streamlit as st
     import pandas as pd
@@ -1153,7 +1060,6 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
     import yfinance as yf
     import plotly.graph_objects as go
     
-    st.title("統合株式分析 v2.3")
     st.caption("研究用・自動発注なし。Yahoo Financeの遅延・欠損に注意。")
     symbol=st.selectbox("銘柄",["4062.T","5803.T","^N225","任意"])
     if symbol=="任意":
@@ -1198,14 +1104,12 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
     if len(q)<80: st.warning("履歴不足"); st.stop()
     last=q.iloc[-1]
     st.caption(f"最新取得足: {d.index[-1]} / 判定対象: {q.index[-1]}（確定日足取得経路を使用）" if verified_daily else f"最新取得足: {d.index[-1]} / 判定対象: {q.index[-1]}（末尾足を保守的に除外）")
-    a,b,c=st.columns(3)
-    a.metric("取得終値（調整後）",f"{d.Close.iloc[-1]:,.2f}")
-    b.metric("転換線",f"{last['転換線']:,.2f}")
-    c.metric("基準線",f"{last['基準線']:,.2f}")
     key="total" if mode=="総合" else "ich"
     threshold=4 if key=="total" else 3
-    st.metric("仮説スコア",f"{last[key]:.0f}", "上昇候補" if last[key]>=threshold else "下落候補" if last[key]<=-threshold else "見送り")
-    st.caption("未検証のルールスコア。勝率ではない。信用需給・ニュース等は未接続。")
+    bias="上昇候補" if last[key]>=threshold else "下落候補" if last[key]<=-threshold else "見送り"
+    st.html(f"""<div class="mn-card"><div class="mn-row"><strong>{bias}</strong><em>仮説スコア {last[key]:+.0f}</em></div>
+    <div class="mn-grid"><div><small>判定足終値</small><b>{last.Close:,.1f}</b></div><div><small>転換線</small><b>{last['転換線']:,.1f}</b></div><div><small>基準線</small><b>{last['基準線']:,.1f}</b></div></div></div>""")
+    st.caption("調整後価格・スコア未検証。信用需給やニュースは反映していません。")
     from plotly.subplots import make_subplots
     st.caption("株価・RSI・MACD｜共通時間軸")
     count=st.select_slider("表示本数",options=[30,60,100,150,300],value=60)
@@ -1241,115 +1145,115 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
     fig.update_yaxes(fixedrange=True)
     st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False,"staticPlot":True,"scrollZoom":False})
     st.caption("赤：上昇足／緑：下落足。RSI 30・70は目安。MACD棒はMACDとシグナルの差。欠損足・休場は横軸から省略。")
-    st.subheader("時間論：確定局所極値")
-    peaks=[]
-    for i in range(5,len(q)-5):
-        w=q.iloc[i-5:i+6]
-        for k,kind in [("High","高値"),("Low","安値")]:
-            v=q[k].iloc[i]
-            if (v==w[k].max() if k=="High" else v==w[k].min()) and (w[k]==v).sum()==1:
-                peaks.append((i,kind,v))
-    rows=[]
-    for j,(i,k,v) in enumerate(peaks):
-        for p,t,pv in peaks[max(0,j-8):j]:
-            rows.append({"起点":str(q.index[p]),"終点":str(q.index[i]),"種類":t+"→"+k,"両端含む本数":i-p+1})
-    with st.expander("過去の転換点・計算根拠（詳細）",expanded=False):
-        st.dataframe(pd.DataFrame(rows).tail(100),hide_index=True,use_container_width=True)
-    candidates={}
-    for i,k,v in peaks[-12:]:
-        for n in [9,17,26,33,42,65,76,129,172,226]:
-            at=i+n-1
-            if at>=len(q):
-                candidates.setdefault(at-len(q)+1,[]).append(f"{q.index[i]} {k} / {n}")
-    st.markdown("**次に注意する変化候補**")
-    st.caption("最新判定足："+q.index[-1].strftime("%m/%d %H:%M")+" ｜ 時間論は方向を予測しません。")
-    near=sorted(candidates.items())[:8]
-    if near:
-        for steps,roots in near[:3]:
-            with st.container(border=True):
-                st.markdown(f"**{steps}本先** ｜ 根拠 {len(roots)}件")
-                if interval in ["1m","5m","15m"]:
-                    mins=steps*int(interval[:-1])
-                    st.caption(f"取引時間換算 約{mins}分先（昼休み・休場・欠損足を除く。時計時刻ではない）")
-                elif interval=="1d":
-                    st.caption(f"約{steps}営業日先")
-                else:
-                    st.caption(f"約{steps}週先")
-                st.write("監視：高値・安値の更新、転換線と基準線の関係。時間到達だけでは売買しない。")
-        tf=go.Figure(go.Bar(x=[str(k)+"本先" for k,v in near],y=[len(v) for k,v in near],marker_color="#eac440",text=[len(v) for k,v in near],textposition="outside"))
-        tf.update_layout(template="plotly_dark",height=220,margin=dict(l=5,r=5,t=20,b=25),showlegend=False,dragmode=False,yaxis=dict(title="根拠数",rangemode="tozero",dtick=1,fixedrange=True),xaxis=dict(fixedrange=True))
-        st.plotly_chart(tf,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
-    else:
-        st.info("変化候補なし")
-    with st.expander("全候補・起点の詳細",expanded=False):
-        st.dataframe(pd.DataFrame([{"今後の取引足":k,"重複数":len(v),"起点":"; ".join(v)} for k,v in sorted(candidates.items())[:30]]),hide_index=True,use_container_width=True)
-    st.caption("根拠数は確率・信頼度ではありません。局所極値は右5本経過後に確定する独自モデルです。")
-    st.subheader("売買戦略の過去検証")
-    st.caption("固定シグナルの参考検証。データ後半30%を使用。実際の監視価格・損切りルールとは別の検証です。")
-    cost=st.number_input("往復コスト（%）",min_value=0.0,max_value=5.0,value=0.1,step=0.01,key="bt_cost_pct")
-    if interval in ["1m","5m","15m","1d"]:
-        intratest=interval in ["1m","5m","15m"]
-        hold=st.selectbox("保有本数（分足）" if intratest else "保有営業日数",[1,3,6,12] if intratest else [2,3,5,10,20],index=0,key="bt_hold")
-        st.caption("デイトレ検証：同一営業日内で完結" if intratest else "スイング検証：日足で複数営業日保有")
-        split=int(len(q)*0.7)
-        curves={}
-        for k,t,name in [("ich",3,"一目均衡表単独"),("total",4,"簡易総合分析")]:
-            records=[]
-            i=max(1,split)
-            while i+hold-1<len(q):
-                score=q[k].iloc[i-1]
-                side=1 if score>=t else -1 if score<=-t else 0
-                j=i+hold-1
-                if not side or (intratest and (q.index[i-1].date()!=q.index[i].date() or q.index[i].date()!=q.index[j].date())):
-                    i+=1
-                    continue
-                op=float(q.Open.iloc[i]); cl=float(q.Close.iloc[j])
-                if op>0 and np.isfinite(op) and np.isfinite(cl):
-                    records.append((q.index[j],side,side*(cl/op-1)-cost/100))
-                i=j+1
-            tr=pd.DataFrame(records,columns=["決済","方向","収益率"])
-            with st.container(border=True):
-                st.markdown("**"+name+"**")
-                if tr.empty:
-                    st.info("検証取引なし")
-                    continue
-                v=tr["収益率"]
-                wins=v[v>0]; losses=v[v<0]
-                eq=(1+v).cumprod()
-                peak=eq.cummax().clip(lower=1)
-                dd=(eq/peak-1).min()
-                pf=wins.sum()/(-losses.sum()) if len(losses) else None
-                streak=worst=0
-                for rr in v:
-                    streak=streak+1 if rr<0 else 0
-                    worst=max(worst,streak)
-                st.markdown("**"+("平均収益プラス（追加検証が必要）" if v.mean()>0 else "平均収益ゼロ以下：改善が必要")+"**")
-                c1,c2=st.columns(2)
-                c1.metric("取引回数",str(len(v))+"回")
-                c2.metric("勝率",f"{(v>0).mean():.1%}")
-                st.progress(float((v>0).mean()))
-                c1.metric("平均収益率",f"{v.mean():+.3%}")
-                c2.metric("最大資産下落率",f"{dd:.2%}")
-                c1.metric("PF",f"{pf:.2f}" if pf is not None else "算出不可")
-                c2.metric("最大連敗",f"{worst}回")
-                c1.metric("平均利益率",f"{wins.mean():+.3%}" if len(wins) else "—")
-                c2.metric("平均損失率",f"{losses.mean():+.3%}" if len(losses) else "—")
-                st.metric("累積収益率（全額再投資仮定）",f"{eq.iloc[-1]-1:+.2%}")
-                for side,label in [(1,"買い"),(-1,"空売り")]:
-                    vv=tr.loc[tr["方向"]==side,"収益率"]
-                    st.write(f"{label}：{len(vv)}回 ｜ 勝率 {(vv>0).mean():.1%} ｜ 平均 {vv.mean():+.3%}" if len(vv) else label+"：取引なし")
-                curves[name]=pd.Series((eq.values-1)*100,index=tr["決済"])
-        if curves:
-            cf=go.Figure()
-            for name,series in curves.items():
-                cf.add_trace(go.Scatter(x=series.index,y=series.values,mode="lines",name=name))
-            cf.add_hline(y=0,line_color="#888")
-            cf.update_layout(template="plotly_dark",height=300,margin=dict(l=5,r=5,t=10,b=30),legend=dict(orientation="h",y=1.12),yaxis=dict(ticksuffix="%",side="right",fixedrange=True),xaxis=dict(fixedrange=True,nticks=4),dragmode=False)
-            st.markdown("**累積収益率の比較**")
-            st.plotly_chart(cf,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
-        st.caption("前足確定シグナル→次足始値→指定保有本数の終値。重複建玉なし。費用は固定率。逆日歩・信用規制・資金制約・損切り・窓開け時の注文執行は未モデル化。指数は参考値。")
-    else:
-        st.info("過去検証は分足または日足を選択してください。")
+    with st.expander("時間論と変化日の候補"):
+        peaks=[]
+        for i in range(5,len(q)-5):
+            w=q.iloc[i-5:i+6]
+            for k,kind in [("High","高値"),("Low","安値")]:
+                v=q[k].iloc[i]
+                if (v==w[k].max() if k=="High" else v==w[k].min()) and (w[k]==v).sum()==1:
+                    peaks.append((i,kind,v))
+        rows=[]
+        for j,(i,k,v) in enumerate(peaks):
+            for p,t,pv in peaks[max(0,j-8):j]:
+                rows.append({"起点":str(q.index[p]),"終点":str(q.index[i]),"種類":t+"→"+k,"両端含む本数":i-p+1})
+        with st.expander("過去の転換点・計算根拠（詳細）",expanded=False):
+            st.dataframe(pd.DataFrame(rows).tail(100),hide_index=True,use_container_width=True)
+        candidates={}
+        for i,k,v in peaks[-12:]:
+            for n in [9,17,26,33,42,65,76,129,172,226]:
+                at=i+n-1
+                if at>=len(q):
+                    candidates.setdefault(at-len(q)+1,[]).append(f"{q.index[i]} {k} / {n}")
+        st.markdown("**次に注意する変化候補**")
+        st.caption("最新判定足："+q.index[-1].strftime("%m/%d %H:%M")+" ｜ 時間論は方向を予測しません。")
+        near=sorted(candidates.items())[:8]
+        if near:
+            for steps,roots in near[:3]:
+                with st.container(border=True):
+                    st.markdown(f"**{steps}本先** ｜ 根拠 {len(roots)}件")
+                    if interval in ["1m","5m","15m"]:
+                        mins=steps*int(interval[:-1])
+                        st.caption(f"取引時間換算 約{mins}分先（昼休み・休場・欠損足を除く。時計時刻ではない）")
+                    elif interval=="1d":
+                        st.caption(f"約{steps}営業日先")
+                    else:
+                        st.caption(f"約{steps}週先")
+                    st.write("監視：高値・安値の更新、転換線と基準線の関係。時間到達だけでは売買しない。")
+            tf=go.Figure(go.Bar(x=[str(k)+"本先" for k,v in near],y=[len(v) for k,v in near],marker_color="#eac440",text=[len(v) for k,v in near],textposition="outside"))
+            tf.update_layout(template="plotly_dark",height=220,margin=dict(l=5,r=5,t=20,b=25),showlegend=False,dragmode=False,yaxis=dict(title="根拠数",rangemode="tozero",dtick=1,fixedrange=True),xaxis=dict(fixedrange=True))
+            st.plotly_chart(tf,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+        else:
+            st.info("変化候補なし")
+        with st.expander("全候補・起点の詳細",expanded=False):
+            st.dataframe(pd.DataFrame([{"今後の取引足":k,"重複数":len(v),"起点":"; ".join(v)} for k,v in sorted(candidates.items())[:30]]),hide_index=True,use_container_width=True)
+        st.caption("根拠数は確率・信頼度ではありません。局所極値は右5本経過後に確定する独自モデルです。")
+    with st.expander("売買戦略の過去検証"):
+        st.caption("固定シグナルの参考検証。データ後半30%を使用。実際の監視価格・損切りルールとは別の検証です。")
+        cost=st.number_input("往復コスト（%）",min_value=0.0,max_value=5.0,value=0.1,step=0.01,key="bt_cost_pct")
+        if interval in ["1m","5m","15m","1d"]:
+            intratest=interval in ["1m","5m","15m"]
+            hold=st.selectbox("保有本数（分足）" if intratest else "保有営業日数",[1,3,6,12] if intratest else [2,3,5,10,20],index=0,key="bt_hold")
+            st.caption("デイトレ検証：同一営業日内で完結" if intratest else "スイング検証：日足で複数営業日保有")
+            split=int(len(q)*0.7)
+            curves={}
+            for k,t,name in [("ich",3,"一目均衡表単独"),("total",4,"簡易総合分析")]:
+                records=[]
+                i=max(1,split)
+                while i+hold-1<len(q):
+                    score=q[k].iloc[i-1]
+                    side=1 if score>=t else -1 if score<=-t else 0
+                    j=i+hold-1
+                    if not side or (intratest and (q.index[i-1].date()!=q.index[i].date() or q.index[i].date()!=q.index[j].date())):
+                        i+=1
+                        continue
+                    op=float(q.Open.iloc[i]); cl=float(q.Close.iloc[j])
+                    if op>0 and np.isfinite(op) and np.isfinite(cl):
+                        records.append((q.index[j],side,side*(cl/op-1)-cost/100))
+                    i=j+1
+                tr=pd.DataFrame(records,columns=["決済","方向","収益率"])
+                with st.container(border=True):
+                    st.markdown("**"+name+"**")
+                    if tr.empty:
+                        st.info("検証取引なし")
+                        continue
+                    v=tr["収益率"]
+                    wins=v[v>0]; losses=v[v<0]
+                    eq=(1+v).cumprod()
+                    peak=eq.cummax().clip(lower=1)
+                    dd=(eq/peak-1).min()
+                    pf=wins.sum()/(-losses.sum()) if len(losses) else None
+                    streak=worst=0
+                    for rr in v:
+                        streak=streak+1 if rr<0 else 0
+                        worst=max(worst,streak)
+                    st.markdown("**"+("平均収益プラス（追加検証が必要）" if v.mean()>0 else "平均収益ゼロ以下：改善が必要")+"**")
+                    c1,c2=st.columns(2)
+                    c1.metric("取引回数",str(len(v))+"回")
+                    c2.metric("勝率",f"{(v>0).mean():.1%}")
+                    st.progress(float((v>0).mean()))
+                    c1.metric("平均収益率",f"{v.mean():+.3%}")
+                    c2.metric("最大資産下落率",f"{dd:.2%}")
+                    c1.metric("PF",f"{pf:.2f}" if pf is not None else "算出不可")
+                    c2.metric("最大連敗",f"{worst}回")
+                    c1.metric("平均利益率",f"{wins.mean():+.3%}" if len(wins) else "—")
+                    c2.metric("平均損失率",f"{losses.mean():+.3%}" if len(losses) else "—")
+                    st.metric("累積収益率（全額再投資仮定）",f"{eq.iloc[-1]-1:+.2%}")
+                    for side,label in [(1,"買い"),(-1,"空売り")]:
+                        vv=tr.loc[tr["方向"]==side,"収益率"]
+                        st.write(f"{label}：{len(vv)}回 ｜ 勝率 {(vv>0).mean():.1%} ｜ 平均 {vv.mean():+.3%}" if len(vv) else label+"：取引なし")
+                    curves[name]=pd.Series((eq.values-1)*100,index=tr["決済"])
+            if curves:
+                cf=go.Figure()
+                for name,series in curves.items():
+                    cf.add_trace(go.Scatter(x=series.index,y=series.values,mode="lines",name=name))
+                cf.add_hline(y=0,line_color="#888")
+                cf.update_layout(template="plotly_dark",height=300,margin=dict(l=5,r=5,t=10,b=30),legend=dict(orientation="h",y=1.12),yaxis=dict(ticksuffix="%",side="right",fixedrange=True),xaxis=dict(fixedrange=True,nticks=4),dragmode=False)
+                st.markdown("**累積収益率の比較**")
+                st.plotly_chart(cf,use_container_width=True,config={"staticPlot":True,"displayModeBar":False})
+            st.caption("前足確定シグナル→次足始値→指定保有本数の終値。重複建玉なし。費用は固定率。逆日歩・信用規制・資金制約・損切り・窓開け時の注文執行は未モデル化。指数は参考値。")
+        else:
+            st.info("過去検証は分足または日足を選択してください。")
     with st.expander("追加分析・市場環境",expanded=False):
         intraday=interval in ["1m","5m","15m"]
         if intraday and "Volume" in d and d.Volume.sum()>0:
@@ -1470,13 +1374,13 @@ if st.radio("分析モード", ["総合分析", "一目均衡表"], horizontal=T
                     results.append({"方式":k,"検証開始":str(q.index[start]),"閾値":t,"件数":len(rr),"勝率":(rr>0).mean(),"平均収益":rr.mean(),"PF":rr[rr>0].sum()/(-rr[rr<0].sum()) if (rr<0).any() else None})
         st.dataframe(pd.DataFrame(results))
         st.download_button("検証結果CSV",pd.DataFrame(results).to_csv(index=False).encode("utf-8-sig"),"walk_forward.csv")
-    st.subheader("資金管理（現物買い）")
-    capital=st.number_input("資金 円",min_value=0,value=450000)
-    risk=st.slider("許容損失 %",0.5,3.0,1.0)
-    entry=st.number_input("購入価格",min_value=0.01,value=float(last.Close))
-    stop=st.number_input("損切り価格",min_value=0.01,value=max(0.01,float(last.Close-last.ATR)))
-    qty=int(min(capital/entry,capital*risk/100/(entry-stop))//100*100) if entry>stop else 0
-    st.metric("購入可能株数（100株単位）",qty)
+    with st.expander("資金管理・購入可能株数"):
+        capital=st.number_input("資金 円",min_value=0,value=450000)
+        risk=st.slider("許容損失 %",0.5,3.0,1.0)
+        entry=st.number_input("購入価格",min_value=0.01,value=float(last.Close))
+        stop=st.number_input("損切り価格",min_value=0.01,value=max(0.01,float(last.Close-last.ATR)))
+        qty=int(min(capital/entry,capital*risk/100/(entry-stop))//100*100) if entry>stop else 0
+        st.metric("購入可能株数（100株単位）",qty)
     st.download_button("分析CSV",d.to_csv().encode("utf-8-sig"),"analysis.csv")
     
     
@@ -1638,7 +1542,7 @@ st.subheader("現在の判定")
 st.write(f"**{state}**｜株価：{'雲の上' if above else '雲の下' if below else '雲の中'}｜転換線：{'基準線より上' if tk else '基準線以下'}｜遅行：{'強気' if lag_bull else '弱気'}")
 st.caption("遅行スパンは26本前の終値との比較による簡易判定で、ローソク足の高安との関係は含みません。")
 
-with st.expander("長期時間論・統計検証",expanded=True):
+with st.expander("長期時間論・統計検証",expanded=False):
     st.caption("独自の検証モデル：左右5本の局所極値を右5本経過後に確定。日足は実取引日、週足は週で計測。細田氏本人の手法と同一とは限りません。")
     basic=[9,17,26,33,42,65,76,97,129,172,226]
     q=d.copy()
