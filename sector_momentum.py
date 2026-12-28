@@ -107,8 +107,11 @@ def show_relative_strength(history, market):
     <tbody>{rows}</tbody></table></div>""")
 
     names = history[20].columns.tolist()
-    name = st.selectbox("推移を見る業種", names, index=names.index(table.index[0]),
-                        key="rs_sector_" + market)
+    name = st.session_state.get("momentum_detail_"+market)
+    if name not in names:
+        name = st.selectbox("推移を見る業種", names, index=names.index(table.index[0]),
+                            key="rs_sector_" + market)
+    st.markdown(f"**{name} ｜ 相対強度の推移**")
     fig = go.Figure()
     for (n, frame), color in zip(history.items(), ["#50d9ce", "#ffce55", "#b79aff"]):
         fig.add_scatter(x=frame.index.strftime("%Y/%m/%d"), y=frame[name], mode="lines",
@@ -205,11 +208,7 @@ def show_momentum(z, history, market):
     by_name = {r["name"]:r for r in records}
     names = list(dict.fromkeys([r["name"] for r in new]+list(by_name)))
     detail_key = "momentum_detail_"+market
-    def sync_chart():
-        st.session_state["rs_sector_"+market] = st.session_state[detail_key]
-    chosen = st.selectbox("判定理由を見る業種", names, key=detail_key, on_change=sync_chart)
-    if "rs_sector_"+market not in st.session_state:
-        sync_chart()
+    chosen = st.selectbox("判定理由とグラフを見る業種", names, key=detail_key)
     r = by_name[chosen]
     phase = r["phase"]
     st.markdown(f"**{chosen} ｜ {phase} ｜ {r['priority']}**")
