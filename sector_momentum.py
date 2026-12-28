@@ -74,37 +74,36 @@ def show_relative_strength(history, market):
     import plotly.graph_objects as go
 
     base = "TOPIX連動ETF（1306）" if market == "日本" else "S&P 500連動ETF（SPY）"
-    st.subheader("相対強度｜市場との差")
-    st.write(f"{history[20].index[-1]:%Y/%m/%d} 終値まで ｜ 対 {base}")
-    st.caption("業種ETFの騰落率 − 同期間の市場ETFの騰落率（pt）。プラスは市場を上回り、マイナスは下回ります。現地当日を除く調整後終値を使用。")
-    period = st.radio("変化を調べる期間", [5, 20, 60], index=1,
-                      format_func=lambda n: f"{n}日RS", horizontal=True, key="rs_window")
-    selected = history[period]
-    table = pd.DataFrame({f"{n}日": h.iloc[-1] for n, h in history.items()})
-    for lag, label in [(1, "前日差"), (5, "前週差")]:
-        table[label] = selected.diff(lag).iloc[-1]
-    order = st.radio("大きい順に表示", [f"{period}日", "前日差", "前週差"],
-                     horizontal=True, key=f"rs_sort_{period}")
-    table = table.sort_values(order, ascending=False)
-    st.caption(f"前日差・前週差は{period}日RSの1・5営業日前からの変化。緑はプラス、橙はマイナス、— はデータ不足。")
-    def cell(x):
-        if pd.isna(x):
-            return '<td style="color:#b1b7c3">—</td>'
-        x = round(float(x), 2) + 0.0
-        rgb = "63,219,177" if x > 0 else "255,151,94" if x < 0 else "170,180,200"
-        return (f'<td style="color:rgb({rgb});background:rgba({rgb},{min(.32, abs(x)*.03):.2f})">'
-                f'{x:+.2f}</td>')
-    header = "".join(f"<th>{k}</th>" for k in table.columns)
-    rows = "".join("<tr><th>" + name + "</th>" + "".join(cell(x) for x in row) + "</tr>"
-                   for name, row in table.iterrows())
-    st.html(f"""<style>
-    #rs-grid {{width:100%;font-variant-numeric:tabular-nums;background:#10141b;color:#f2f5fa}}
-    #rs-grid th,#rs-grid td {{font-size:clamp(11px,3vw,15px);padding:6px 2px;text-align:right;
-    white-space:nowrap;border:1px solid #28303a}}
-    #rs-grid th:first-child {{text-align:left;white-space:normal;width:24%;overflow-wrap:anywhere}}
-    #rs-grid thead th {{color:#c2cfde;background:#192430}}
-    </style><div style="overflow-x:auto"><table id="rs-grid"><thead><tr><th>業種</th>{header}</tr></thead>
-    <tbody>{rows}</tbody></table></div>""")
+    with st.expander("全業種のRS比較・並べ替え"):
+        st.caption("業種ETFの騰落率 − 同期間の市場ETFの騰落率（pt）。プラスは市場を上回り、マイナスは下回ります。現地当日を除く調整後終値を使用。")
+        period = st.radio("変化を調べる期間", [5, 20, 60], index=1,
+                          format_func=lambda n: f"{n}日RS", horizontal=True, key="rs_window")
+        selected = history[period]
+        table = pd.DataFrame({f"{n}日": h.iloc[-1] for n, h in history.items()})
+        for lag, label in [(1, "前日差"), (5, "前週差")]:
+            table[label] = selected.diff(lag).iloc[-1]
+        order = st.radio("大きい順に表示", [f"{period}日", "前日差", "前週差"],
+                         horizontal=True, key=f"rs_sort_{period}")
+        table = table.sort_values(order, ascending=False)
+        st.caption(f"前日差・前週差は{period}日RSの1・5営業日前からの変化。緑はプラス、橙はマイナス、— はデータ不足。")
+        def cell(x):
+            if pd.isna(x):
+                return '<td style="color:#b1b7c3">—</td>'
+            x = round(float(x), 2) + 0.0
+            rgb = "63,219,177" if x > 0 else "255,151,94" if x < 0 else "170,180,200"
+            return (f'<td style="color:rgb({rgb});background:rgba({rgb},{min(.32, abs(x)*.03):.2f})">'
+                    f'{x:+.2f}</td>')
+        header = "".join(f"<th>{k}</th>" for k in table.columns)
+        rows = "".join("<tr><th>" + name + "</th>" + "".join(cell(x) for x in row) + "</tr>"
+                       for name, row in table.iterrows())
+        st.html(f"""<style>
+        #rs-grid {{width:100%;font-variant-numeric:tabular-nums;background:#10141b;color:#f2f5fa}}
+        #rs-grid th,#rs-grid td {{font-size:clamp(11px,3vw,15px);padding:6px 2px;text-align:right;
+        white-space:nowrap;border:1px solid #28303a}}
+        #rs-grid th:first-child {{text-align:left;white-space:normal;width:24%;overflow-wrap:anywhere}}
+        #rs-grid thead th {{color:#c2cfde;background:#192430}}
+        </style><div style="overflow-x:auto"><table id="rs-grid"><thead><tr><th>業種</th>{header}</tr></thead>
+        <tbody>{rows}</tbody></table></div>""")
 
     names = history[20].columns.tolist()
     name = st.session_state.get("momentum_detail_"+market)
@@ -112,6 +111,7 @@ def show_relative_strength(history, market):
         name = st.selectbox("推移を見る業種", names, index=names.index(table.index[0]),
                             key="rs_sector_" + market)
     st.markdown(f"**{name} ｜ 相対強度の推移**")
+    st.caption(f"対 {base}　·　直近60営業日　·　0より上で市場を上回る")
     fig = go.Figure()
     for (n, frame), color in zip(history.items(), ["#50d9ce", "#ffce55", "#b79aff"]):
         fig.add_scatter(x=frame.index.strftime("%Y/%m/%d"), y=frame[name], mode="lines",
@@ -124,7 +124,6 @@ def show_relative_strength(history, market):
                       xaxis=dict(automargin=True,type="category",tickvals=frame.index.strftime("%Y/%m/%d")[::-15][::-1],
                                  ticktext=frame.index.strftime("%m/%d")[::-15][::-1],showgrid=False))
     st.plotly_chart(fig, use_container_width=True, theme=None, config={"displayModeBar":False})
-    st.caption("直近最大60営業日。各線はその日までの各期間の市場との差。0より上で市場を上回り、右上がりで相対強度が改善。")
 
 
 def assess_momentum(short, medium, long, yesterday, week_ago, gain):
@@ -180,10 +179,9 @@ def show_momentum(z, history, market):
     new = sorted([r for r in records if r["emerging"]],
                  key=lambda r: (all(ok for _,ok in r["checks"]), r["weekly"], r["short"]),
                  reverse=True)
-    st.subheader("モメンタムの見方")
-    st.write(f"{h.index[-1]:%Y/%m/%d} 終値 ｜ {market} ｜ {len(records)}業種")
-    st.caption("数日〜数週間の監視候補。優先度は個別株を調べる順番です。条件の有効性は未検証で、上昇確率を示しません。")
-    first, second = st.tabs([f"勢いが出始めた業種（{len(new)}）", "今強い業種"])
+    benchmark = "TOPIX" if market=="日本" else "S&P 500"
+    st.caption(f"{h.index[-1]:%Y.%m.%d} 終値　／　{market} {len(records)}業種ETF　／　対 {benchmark}連動ETF")
+    first, second = st.tabs([f"勢いが出始めた業種  {len(new)}", "今強い業種"])
     def listing(items, early):
         if not items:
             st.info("初動・上昇転換の条件に合う業種はありません。")
@@ -191,30 +189,31 @@ def show_momentum(z, history, market):
         rows = []
         for i,r in enumerate(items,1):
             value = f'{r["weekly"]:+.2f}pt' if early else f'{r["score"]:.1f}点'
-            rows.append(f"""<tr><td>{i}　{r['name']}</td><td>{r['phase']}</td>
-                <td>{value}</td><td>{r['priority'].split('・')[0]}</td></tr>""")
-        metric = "20日RS前週差" if early else "暫定点"
-        st.html(f"""<style>.momentum-list{{color:#f4f7fa;background:#10151d;width:100%;border-collapse:collapse;font-size:clamp(12px,3vw,15px)}}
-        .momentum-list td,.momentum-list th{{padding:8px 4px;text-align:left;border-bottom:1px solid #334154}}
-        .momentum-list th{{color:#b3c9e4}}.momentum-list td:nth-child(3){{color:#fcd477;white-space:nowrap}}</style>
+            hue={"上昇転換":"#68eed0","上昇継続":"#8bc9ff","初動":"#ffda8a","失速":"#ff9587"}.get(r["phase"],"#b9c5d6")
+            rows.append(f"""<tr><td><span style="color:#8ca4bb;font-size:12px">{i:02}</span>　{r['name']}</td>
+              <td style="color:{hue}">{r['phase']}</td><td>{value}</td><td>{r['priority'].split('・')[0]}</td></tr>""")
+        metric = "前週差" if early else "暫定点"
+        st.html(f"""<style>.momentum-list{{color:#edf4fc;background:#101b29;width:100%;border-collapse:separate;border-spacing:0;font-size:clamp(12px,3.4vw,15px);border-radius:14px;overflow:hidden;font-variant-numeric:tabular-nums}}
+        .momentum-list td,.momentum-list th{{padding:11px 5px;text-align:center;border:none;border-bottom:1px solid #233344}}
+        .momentum-list th{{color:#afc2d7;font-size:12px;background:#172638;font-weight:500}}.momentum-list td:first-child,.momentum-list th:first-child{{text-align:left;padding-left:10px;width:39%}}
+        .momentum-list td:nth-child(3){{font-weight:650;white-space:nowrap}}</style>
         <table class="momentum-list"><thead><tr><th>順位・業種</th><th>局面</th><th>{metric}</th><th>優先度</th></tr></thead>
         <tbody>{''.join(rows)}</tbody></table>""")
     with first:
-        st.write("初動・上昇転換のうち、5日騰落率と20日RSの前日差がプラスの業種。5条件達成を優先し、次に前週差が大きい順です。")
         listing(new, True)
+        st.caption("前週差は20日RSの変化。優先度は個別株を調べる順番です。")
     with second:
-        st.write("5日・20日騰落率、20日RS、短期の加速を使った従来の暫定スコア順です。")
         listing(records, False)
+        st.caption("騰落率・20日RS・加速で集計。売買代金と上昇銘柄比率は未取得。")
     by_name = {r["name"]:r for r in records}
     names = list(dict.fromkeys([r["name"] for r in new]+list(by_name)))
     detail_key = "momentum_detail_"+market
-    chosen = st.selectbox("判定理由とグラフを見る業種", names, key=detail_key)
+    chosen=st.selectbox("業種の詳細",names,key=detail_key)
     r = by_name[chosen]
     phase = r["phase"]
-    st.markdown(f"**{chosen} ｜ {phase} ｜ {r['priority']}**")
-    if r["checks"]:
-        st.write(f"20日RSは5営業日前の {r['prev']:+.2f} → {r['medium']:+.2f} pt（前日差 {r['daily']:+.2f} pt）。"
-                 f"5日RS {r['short']:+.2f} pt、60日RS {r['long']:+.2f} pt、5日騰落率 {r['gain']:+.2f}%。")
+    if not r["checks"]:
+        st.info("履歴不足のため判定保留")
+    else:
         guidance = {
             "上昇転換": "20日RSがプラスに転換。5日RSがプラスを保つ間に、個別株の高値突破か押し目からの反発を確認。",
             "初動": "短期は市場を上回る一方、20日RSはまだ0以下。5日RSを維持し、20日RSが0を超えるまで監視。",
@@ -223,19 +222,26 @@ def show_momentum(z, history, market):
             "失速": "20日RSは0以下。新規買いを見送り、保有中は直近の押し安値と撤退条件を再確認。",
             "低迷": "20日RSは0以下。5日RSと20日RS前週差がともにプラスになるまで見送り。",
         }
-        st.write(guidance[phase])
-        if phase == "上昇転換" and r["long"] > 0:
-            st.write("60日でも市場を上回っており、上昇再開の候補です。")
+        lead = "60日でも市場を上回る上昇再開候補。" if phase=="上昇転換" and r["long"]>0 else ""
+        stats="".join(f"""<div><small>{n}日RS · pt</small><b style="color:{'#68e2bf' if v>=0 else '#ff997c'}">{v:+.2f}</b></div>""" for n,v in [(5,r["short"]),(20,r["medium"]),(60,r["long"])])
+        count=sum(bool(ok) for _,ok in r["checks"])
+        caution=f"5日で{r['gain']:+.2f}%の急伸。追い買いを避け、押し目を優先。" if r["gain"]>=5 else ""
+        st.html(f"""<div class="mn-card"><div class="mn-row"><strong>{phase}</strong><em>{r['priority']}</em></div>
+        <div class="mn-note">{lead}{guidance[phase]}</div>
+        <div class="mn-note" style="color:#ffda8a">{caution}</div>
+        <div class="mn-grid">{stats}</div></div>""")
         if r["weekly"] > 0 and r["short"] <= 0:
             st.warning("前週差は改善しても、直近5日は市場を上回っていません。比較期間の入れ替わりでも前週差は改善します。")
         if r["gain"] <= 0:
             st.write("業種ETF自体は直近5日で上昇していません。価格の反発を待ちます。")
-        if r["gain"] >= 5:
-            st.warning("5日で5%以上上昇。急伸後の追い買いを避け、押し目を優先。")
-        st.markdown("**上昇転換を調べる5条件**")
-        st.write("　／　".join(("✓ " if ok else "未達・")+label for label,ok in r["checks"]))
-        st.write("未取得 ｜ 業種内の上昇銘柄比率60%以上・売買代金が20日平均の1.2倍以上。どちらも判定対象外です。")
-        st.markdown("**個別株で確認すること**")
-        st.write("候補では日足が雲の上にあり、転換線が基準線を上回るか確認。出来高を伴う直近高値の終値突破、または基準線付近からの反発を待ちます。")
-        st.write("5日・20日RSがともに0以下、または個別株が直近の押し安値を割れば買いの想定を撤回。事前に損切り位置と次の上値までの値幅を確認します。個別株は自動判定していません。")
+        with st.expander(f"上昇転換の条件　{count} / 5　・　見送りの目安"):
+            st.write(f"20日RS　前週 {r['prev']:+.2f} → 現在 {r['medium']:+.2f} pt（前日差 {r['daily']:+.2f} pt）")
+            st.write(f"5日騰落率　{r['gain']:+.2f}%")
+            for label,ok in r["checks"]:
+                st.write(("✓　" if ok else "未達　")+label)
+            st.write("未取得 ｜ 業種内の上昇銘柄比率60%以上・売買代金が20日平均の1.2倍以上。どちらも判定対象外です。")
+            st.markdown("**個別株で確認すること**")
+            st.write("候補では日足が雲の上にあり、転換線が基準線を上回るか確認。出来高を伴う直近高値の終値突破、または基準線付近からの反発を待ちます。")
+            st.write("5日・20日RSがともに0以下、または個別株が直近の押し安値を割れば買いの想定を撤回。事前に損切り位置と次の上値までの値幅を確認します。個別株は自動判定していません。")
+    st.caption("暫定判定・勝率未検証　／　売買代金と上昇銘柄比率は未反映")
     return {r["name"]:r["phase"] for r in records}
