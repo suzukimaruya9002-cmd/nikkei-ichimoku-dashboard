@@ -190,10 +190,42 @@ def show_momentum(z, history, market):
     gaps=h.tail(20).index[h.tail(20).isna().all(axis=1)]
     if len(gaps):
         st.caption("RS欠測　"+"、".join(gaps.strftime("%m/%d"))+"　／　営業日は維持し、始点と終点が揃う期間のみ計算")
-    first, second = st.tabs([f"勢いが出始めた業種  {len(new)}", "今強い業種"])
+    def open_per(name,early):
+        st.session_state["market_pick"]="3D比較"
+        st.session_state["per_target"]=name
+        st.session_state["per_return_tab"]=int(not early)
+    tabs=[f"勢いが出始めた業種  {len(new)}", "今強い業種"]
+    if market=="日本":
+        st.caption("業種名をタップすると、個別株のPER比較が開きます。")
+        st.html("""<style>
+        div[class*="st-key-jprank_"]{gap:0!important;border-radius:14px;overflow:hidden;background:#0e1c28}
+        div[class*="st-key-jprow_"]{display:grid!important;grid-template-columns:39% 61%;gap:0!important;align-items:center;border-bottom:1px solid #28394a;min-height:46px}
+        div[class*="st-key-jprow_"] [data-testid=stButton]{width:100%!important}
+        div[class*="st-key-jprow_"] button{width:100%!important;background:transparent!important;border:0!important;box-shadow:none!important;padding:5px 0 5px 8px!important;justify-content:flex-start!important;min-height:46px!important;text-align:left!important}
+        div[class*="st-key-jprow_"] button p{white-space:normal;color:#91ceff!important;font-size:clamp(12px,3.25vw,15px)!important;text-align:left;line-height:1.35}
+        div[class*="st-key-jprow_"]:hover{background:#19344b}
+        .jpcols{display:grid;grid-template-columns:33% 32% 35%;text-align:center;align-items:center;font-size:clamp(11px,3.1vw,15px);font-variant-numeric:tabular-nums;color:#ebf2fa}
+        .jphead{display:grid;grid-template-columns:39% 61%;background:#172638;padding:11px 0;color:#adc2d7;font-size:12px}
+        .jphead .jpcols{color:inherit;font-size:12px}
+        </style>""")
+    restore=st.session_state.pop("per_restore",0) if market=="日本" else 0
+    first,second=st.tabs(tabs,**({"default":tabs[1]} if restore else {}))
     def listing(items, early):
         if not items:
             st.info("初動・上昇転換の条件に合う業種はありません。")
+            return
+        if market=="日本":
+            metric="前週差" if early else "暫定点"
+            with st.container(key=f"jprank_{early}"):
+                st.html(f'<div class="jphead"><span style="padding-left:9px">順位・業種</span><div class="jpcols"><span>局面</span><span>{metric}</span><span>優先度</span></div></div>')
+                for i,r in enumerate(items,1):
+                    name=r["name"]
+                    value=f'{r["weekly"]:+.2f}pt' if early else f'{r["score"]:.1f}点'
+                    hue={"上昇転換":"#68eed0","上昇継続":"#8bc9ff","初動":"#ffda8a","失速":"#ff9587"}.get(r["phase"],"#b9c5d6")
+                    tag="買い検討 5/5" if r["checks"] and all(ok for _,ok in r["checks"]) else r["priority"].split("・")[0]
+                    with st.container(key=f"jprow_{early}_{i}"):
+                        st.button(f"{i:02}　{name}›",key=f"per_{early}_{name}",on_click=open_per,args=(name,early),use_container_width=True)
+                        st.html(f"""<div class="jpcols"><span style="color:{hue}">{r['phase']}</span><b>{value}</b><b style="color:{'#69efd1' if tag.startswith('買い') else '#c3cfdd'}">{tag}</b></div>""")
             return
         rows = []
         for i,r in enumerate(items,1):
