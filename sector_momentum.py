@@ -193,8 +193,9 @@ def show_momentum(z, history, market):
     def open_per(name,early):
         st.session_state["market_pick"]="3D比較"
         st.session_state["per_target"]=name
-        st.session_state["per_return_tab"]=int(not early)
-    tabs=[f"勢いが出始めた業種  {len(new)}", "今強い業種"]
+        st.session_state["per_return_tab"]=0 if early is None else (1 if early else 2)
+    universe=JP if market=="日本" else US
+    tabs=[f"全{len(universe)}業種",f"初動・転換 {len(new)}","強さ順"]
     if market=="日本":
         st.caption("業種名をタップすると、個別株のPER比較が開きます。")
         st.html("""<style>
@@ -209,7 +210,56 @@ def show_momentum(z, history, market):
         .jphead .jpcols{color:inherit;font-size:12px}
         </style>""")
     restore=st.session_state.pop("per_restore",0) if market=="日本" else 0
-    first,second=st.tabs(tabs,**({"default":tabs[1]} if restore else {}))
+    overview,first,second=st.tabs(tabs,**({"default":tabs[restore]} if restore in (1,2) else {}))
+    with overview:
+        stages=[
+            ("低迷","#aebed4","市場に対して弱い状態"),
+            ("初動","#ffda8a","短期が先行して改善"),
+            ("上昇転換","#68eed0","20日RSがプラスに転換"),
+            ("上昇継続","#8bc9ff","短期・中期とも市場を上回る"),
+            ("減速・失速","#ff9989","優位が縮小・消失")]
+        groups={label:[] for label,_,_ in stages}
+        missing=[]
+        indexed={r["name"]:r for r in records}
+        for name in universe:
+            item=indexed.get(name)
+            if not item or not item["checks"]:
+                missing.append(name)
+                continue
+            phase=item["phase"]
+            groups["減速・失速" if phase in ("減速","失速") else phase].append(item)
+        counts="".join(f'<div style="border-top:3px solid {color};padding:7px 0;background:#132233;color:{color}">{label}<div style="font-size:21px;font-weight:700">{len(groups[label])}</div></div>' for label,color,_ in stages)
+        st.html(f'<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:3px;text-align:center;font-size:clamp(10px,2.9vw,13px);border-radius:9px;overflow:hidden">{counts}</div>')
+        st.caption("RSは市場との騰落率の差（pt）。各局面内は20日RSの高い順。前週差は20日RSの5営業日前との差。")
+        st.html("""<style>
+        div[class*="st-key-jpphase_"]{gap:0!important;border-radius:13px;background:#101e2b;overflow:hidden}
+        .phaseTitle{display:flex;align-items:center;gap:9px;padding:10px 12px;background:#17283a;font-size:15px}
+        .phaseTitle small{color:#bacbdd;font-size:12px}
+        .phaseRow{display:grid;grid-template-columns:repeat(3,1fr);text-align:right;padding-right:9px;align-items:center;font-size:clamp(11px,3.2vw,14px);font-variant-numeric:tabular-nums}
+        .phaseKeys{display:grid;grid-template-columns:39% 61%;padding:7px 0;color:#abc1d5;font-size:12px;border-bottom:1px solid #28394a}
+        div[class*="st-key-jprow_phase"] button p{padding:0!important;text-align:left!important}
+        </style>""")
+        for i,(label,color,hint) in enumerate(stages+[("判定保留","#bec9d7","日足不足")]):
+            members=sorted(groups[label],key=lambda x:-x["medium"]) if label in groups else [{"name":n} for n in missing]
+            if not members and label=="判定保留": continue
+            with st.container(key=f"jpphase_{market}_{i}"):
+                st.html(f'<div class="phaseTitle" style="border-left:3px solid {color}"><b style="color:{color}">{label}　{len(members)}業種</b><small>{hint if members else "該当なし"}</small></div>')
+                if members:
+                    st.html('<div class="phaseKeys"><span style="padding-left:12px">業種</span><div class="phaseRow"><span>5日RS</span><span>20日RS</span><span>前週差</span></div></div>')
+                for j,item in enumerate(members):
+                    name=item["name"]
+                    cells=""
+                    for metric in ("short","medium","weekly"):
+                        n=item.get(metric)
+                        ink="#76e4c8" if n and n>0 else "#ffa794" if n and n<0 else "#bacbdd"
+                        num=f"{n:+.2f}" if n is not None else "—"
+                        cells+=f'<span style="color:{ink};font-weight:{700 if metric=="medium" else 500}">{num}</span>'
+                    if market=="日本":
+                        with st.container(key=f"jprow_phase_{i}_{j}"):
+                            st.button(name+" ›",key="phase_open_"+name,on_click=open_per,args=(name,None),use_container_width=True)
+                            st.html(f'<div class="phaseRow">{cells}</div>')
+                    else:
+                        st.html(f'<div class="phaseKeys"><b style="padding-left:12px">{name}</b><div class="phaseRow">{cells}</div></div>')
     def listing(items, early):
         if not items:
             st.info("初動・上昇転換の条件に合う業種はありません。")
