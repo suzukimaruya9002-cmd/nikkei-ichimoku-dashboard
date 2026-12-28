@@ -97,14 +97,14 @@ def show_relative_strength(history, market):
     header = "".join(f"<th>{k}</th>" for k in table.columns)
     rows = "".join("<tr><th>" + name + "</th>" + "".join(cell(x) for x in row) + "</tr>"
                    for name, row in table.iterrows())
-    st.markdown(f"""<style>
+    st.html(f"""<style>
     #rs-grid {{width:100%;font-variant-numeric:tabular-nums;background:#10141b;color:#f2f5fa}}
     #rs-grid th,#rs-grid td {{font-size:clamp(11px,3vw,15px);padding:6px 2px;text-align:right;
     white-space:nowrap;border:1px solid #28303a}}
     #rs-grid th:first-child {{text-align:left;white-space:normal;width:24%;overflow-wrap:anywhere}}
     #rs-grid thead th {{color:#c2cfde;background:#192430}}
     </style><div style="overflow-x:auto"><table id="rs-grid"><thead><tr><th>業種</th>{header}</tr></thead>
-    <tbody>{rows}</tbody></table></div>""", unsafe_allow_html=True)
+    <tbody>{rows}</tbody></table></div>""")
 
     names = history[20].columns.tolist()
     name = st.selectbox("推移を見る業種", names, index=names.index(table.index[0]),
