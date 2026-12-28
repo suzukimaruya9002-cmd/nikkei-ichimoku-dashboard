@@ -5,7 +5,7 @@ JP = dict(zip("食品 エネルギー資源 建設資材 素材化学 医薬品 
 US = dict(zip("情報技術 金融 ヘルスケア 一般消費財 通信サービス 資本財 生活必需品 エネルギー 公益 不動産 素材".split(),"XLK XLF XLV XLY XLC XLI XLP XLE XLU XLRE XLB".split()))
 
 def relative_history(close, benchmark, universe):
-    base = close[benchmark].dropna()
+    base = close[benchmark]
     prices = close.reindex(index=base.index, columns=list(universe.values()))
     prices.columns = list(universe)
     prices = prices.where(prices > 0)
@@ -18,18 +18,23 @@ def relative_history(close, benchmark, universe):
 def ranking(market, with_history=False):
     universe, benchmark = (JP,"1306.T") if market=="日本" else (US,"SPY")
     # v2: align steel (1623) and machinery (1624) with TOPIX-17.
-    raw=yf.download(list(universe.values())+[benchmark],period="1y",auto_adjust=True,progress=False,threads=False)
+    calendar="^N225" if market=="日本" else "^GSPC"
+    raw=yf.download(list(universe.values())+[benchmark,calendar],period="1y",auto_adjust=True,progress=False,threads=False)
     close=raw["Close"]
     today=pd.Timestamp.now(tz="Asia/Tokyo" if market=="日本" else "America/New_York")
     close=close.loc[pd.to_datetime(close.index).date < today.date()]
-    b=close[benchmark].dropna()
-    if len(b)<26: raise ValueError("ベンチマーク不足")
+    # Keep exchange sessions even if all ETFs are missing on an intermediate day.
+    if calendar not in close or close[calendar].count()<60:
+        raise ValueError("取引日の照合に必要な指数データが不足")
+    close=close.loc[close[[calendar,benchmark]].notna().any(axis=1)].sort_index()
+    b=close[benchmark]
+    if len(b)<26 or b.iloc[[-1,-6,-21]].isna().any(): raise ValueError("ベンチマーク不足")
     date=b.index[-1]
     rows=[]
     for name,ticker in universe.items():
         if ticker not in close: continue
         p=close[ticker].reindex(b.index).tail(26)
-        if p.isna().any() or (p<=0).any(): continue
+        if p.iloc[[-1,-6,-11,-21]].isna().any() or (p<=0).any(): continue
         r5=p.iloc[-1]/p.iloc[-6]-1
         r20=p.iloc[-1]/p.iloc[-21]-1
         rel=r20-(b.iloc[-1]/b.iloc[-21]-1)
@@ -182,6 +187,9 @@ def show_momentum(z, history, market):
                  reverse=True)
     benchmark = "TOPIX" if market=="日本" else "S&P 500"
     st.caption(f"{h.index[-1]:%Y.%m.%d} 終値　／　{market} {len(records)}業種ETF　／　対 {benchmark}連動ETF")
+    gaps=h.tail(20).index[h.tail(20).isna().all(axis=1)]
+    if len(gaps):
+        st.caption("RS欠測　"+"、".join(gaps.strftime("%m/%d"))+"　／　営業日は維持し、始点と終点が揃う期間のみ計算")
     first, second = st.tabs([f"勢いが出始めた業種  {len(new)}", "今強い業種"])
     def listing(items, early):
         if not items:
@@ -236,7 +244,7 @@ def show_momentum(z, history, market):
         <div style="display:flex;gap:5px">{''.join(f'<span style="flex:1;background:{color if i<count else "#34445b"};height:5px;border-radius:3px"></span>' for i in range(5))}</div>
         <div class="mn-note" style="color:#ffda8a;font-weight:650">{caution}</div>
         <div class="mn-note">{lead}{guidance[phase]}</div>
-        <div class="mn-grid">{stats}</div><small style="margin-top:8px">業種の転換条件です。個別株の買い時は下で確認。</small></div>""")
+        <div class="mn-grid">{stats}</div><small style="margin-top:8px">業種の転換条件です。個別株の条件は下で確認。</small></div>""")
         if r["weekly"] > 0 and r["short"] <= 0:
             st.warning("前週差は改善しても、直近5日は市場を上回っていません。比較期間の入れ替わりでも前週差は改善します。")
         if r["gain"] <= 0:
@@ -329,7 +337,7 @@ def compare_stocks(members, days):
     for code,name,weight in members:
         if code not in data["Close"]:
             continue
-        x=data.xs(code,level=1,axis=1).sort_index().loc[:days[-1]]
+        x=data.xs(code,level=1,axis=1).dropna(subset=["Close"]).sort_index().loc[:days[-1]]
         c=x.Close.reindex(days)
         if c.tail(6).isna().any() or c.tail(6).min()<=0:
             continue
