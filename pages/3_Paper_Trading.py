@@ -132,7 +132,7 @@ for row in df.sort_values("proposed_at",ascending=False).to_dict("records"):
     def quote(v):
         q=price(v)
         return q+unit if q!="未記録" else q
-    with st.expander(f"{stamp(row.get('proposed_at'))[:10]}　{names.get(symbol,symbol)}　{mode_label}・{side}　｜　{status}　｜　{pnl}"):
+    with st.expander(f"{stamp(row.get('proposed_at')).replace(':','：')}　{names.get(symbol,symbol)}　{mode_label}・{side}　｜　{status}　｜　{pnl}"):
         st.write(strategy_name(row.get("method",""))+" ｜ "+stage)
         html = '<div class="pt-card"><section><h4>① いつ売買しようとしたか</h4>'
         for label,key in [("戦略提案","proposed_at"),("売買開始予定","active_from"),("注文期限","expires_at"),("強制決済予定","force_exit")]:
