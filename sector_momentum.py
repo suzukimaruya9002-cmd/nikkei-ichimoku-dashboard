@@ -114,11 +114,11 @@ def show_relative_strength(history, market):
         fig.add_scatter(x=frame.index.strftime("%Y/%m/%d"), y=frame[name], mode="lines",
                         name=f"{n}日RS", line=dict(color=color, width=3 if n == period else 1.6),
                         connectgaps=False, hovertemplate="%{y:+.2f} pt<extra>%{fullData.name}</extra>")
-    fig.update_layout(height=310, margin=dict(l=4,r=12,t=42,b=5), hovermode="x unified",
+    fig.update_layout(height=310, margin=dict(l=52,r=23,t=42,b=32), hovermode="x unified",
                       paper_bgcolor="#090d13", plot_bgcolor="#090d13", font_color="#e1e7ef",
                       legend=dict(orientation="h",y=1.03,yanchor="bottom"),
-                      yaxis=dict(ticksuffix=" pt",gridcolor="#283342",zerolinecolor="#aab6c4"),
-                      xaxis=dict(type="category",tickvals=frame.index.strftime("%Y/%m/%d")[::-15][::-1],
+                      yaxis=dict(automargin=True,ticksuffix=" pt",gridcolor="#283342",zerolinecolor="#aab6c4"),
+                      xaxis=dict(automargin=True,type="category",tickvals=frame.index.strftime("%Y/%m/%d")[::-15][::-1],
                                  ticktext=frame.index.strftime("%m/%d")[::-15][::-1],showgrid=False))
     st.plotly_chart(fig, use_container_width=True, theme=None, config={"displayModeBar":False})
     st.caption("直近最大60営業日。各線はその日までの各期間の市場との差。0より上で市場を上回り、右上がりで相対強度が改善。")
