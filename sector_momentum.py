@@ -1,7 +1,7 @@
 import pandas as pd
 import yfinance as yf
 
-JP = dict(zip("食品 エネルギー資源 建設資材 素材化学 医薬品 自動車輸送機 機械 電機精密 情報通信サービス 電力ガス 運輸物流 商社卸売 小売 銀行 金融除銀行 不動産 鉄鋼非鉄".split(), [f"{n}.T" for n in [1617,1618,1619,1620,1621,1622,1623,1625,1626,1627,1628,1629,1630,1631,1632,1633,1624]]))
+JP = dict(zip("食品 エネルギー資源 建設資材 素材化学 医薬品 自動車輸送機 機械 電機精密 情報通信サービス 電力ガス 運輸物流 商社卸売 小売 銀行 金融除銀行 不動産 鉄鋼非鉄".split(), [f"{n}.T" for n in [1617,1618,1619,1620,1621,1622,1624,1625,1626,1627,1628,1629,1630,1631,1632,1633,1623]]))
 US = dict(zip("情報技術 金融 ヘルスケア 一般消費財 通信サービス 資本財 生活必需品 エネルギー 公益 不動産 素材".split(),"XLK XLF XLV XLY XLC XLI XLP XLE XLU XLRE XLB".split()))
 
 def relative_history(close, benchmark, universe):
@@ -17,6 +17,7 @@ def relative_history(close, benchmark, universe):
 
 def ranking(market, with_history=False):
     universe, benchmark = (JP,"1306.T") if market=="日本" else (US,"SPY")
+    # v2: align steel (1623) and machinery (1624) with TOPIX-17.
     raw=yf.download(list(universe.values())+[benchmark],period="1y",auto_adjust=True,progress=False,threads=False)
     close=raw["Close"]
     today=pd.Timestamp.now(tz="Asia/Tokyo" if market=="日本" else "America/New_York")
@@ -190,8 +191,9 @@ def show_momentum(z, history, market):
         for i,r in enumerate(items,1):
             value = f'{r["weekly"]:+.2f}pt' if early else f'{r["score"]:.1f}点'
             hue={"上昇転換":"#68eed0","上昇継続":"#8bc9ff","初動":"#ffda8a","失速":"#ff9587"}.get(r["phase"],"#b9c5d6")
+            tag="買い検討 5/5" if r["checks"] and all(ok for _,ok in r["checks"]) else r["priority"].split("・")[0]
             rows.append(f"""<tr><td><span style="color:#8ca4bb;font-size:12px">{i:02}</span>　{r['name']}</td>
-              <td style="color:{hue}">{r['phase']}</td><td>{value}</td><td>{r['priority'].split('・')[0]}</td></tr>""")
+              <td style="color:{hue}">{r['phase']}</td><td>{value}</td><td style="color:{'#69efd1' if tag.startswith('買い') else '#c3cfdd'};font-weight:650">{tag}</td></tr>""")
         metric = "前週差" if early else "暫定点"
         st.html(f"""<style>.momentum-list{{color:#edf4fc;background:#101b29;width:100%;border-collapse:separate;border-spacing:0;font-size:clamp(12px,3.4vw,15px);border-radius:14px;overflow:hidden;font-variant-numeric:tabular-nums}}
         .momentum-list td,.momentum-list th{{padding:11px 5px;text-align:center;border:none;border-bottom:1px solid #233344}}
@@ -226,14 +228,23 @@ def show_momentum(z, history, market):
         stats="".join(f"""<div><small>{n}日RS · pt</small><b style="color:{'#68e2bf' if v>=0 else '#ff997c'}">{v:+.2f}</b></div>""" for n,v in [(5,r["short"]),(20,r["medium"]),(60,r["long"])])
         count=sum(bool(ok) for _,ok in r["checks"])
         caution=f"5日で{r['gain']:+.2f}%の急伸。追い買いを避け、押し目を優先。" if r["gain"]>=5 else ""
-        st.html(f"""<div class="mn-card"><div class="mn-row"><strong>{phase}</strong><em>{r['priority']}</em></div>
+        headline="買いを前向きに検討" if count==5 else {"中・押し目待ち":"押し目を待つ","監視":"監視を継続"}.get(r["priority"],"新規買いは見送り")
+        color="#64f4ce" if count==5 else "#ffda8a" if r["priority"]!="見送り" else "#c1cddd"
+        st.html(f"""<div class="mn-card" style="border-top:3px solid {color}">
+        <div class="mn-row"><small>{chosen}　／　{phase}</small><b style="color:{color}">上昇転換　{count} / 5</b></div>
+        <div style="font-size:clamp(22px,5.8vw,30px);font-weight:750;color:{color};margin:5px 0">{headline}</div>
+        <div style="display:flex;gap:5px">{''.join(f'<span style="flex:1;background:{color if i<count else "#34445b"};height:5px;border-radius:3px"></span>' for i in range(5))}</div>
+        <div class="mn-note" style="color:#ffda8a;font-weight:650">{caution}</div>
         <div class="mn-note">{lead}{guidance[phase]}</div>
-        <div class="mn-note" style="color:#ffda8a">{caution}</div>
-        <div class="mn-grid">{stats}</div></div>""")
+        <div class="mn-grid">{stats}</div><small style="margin-top:8px">業種の転換条件です。個別株の買い時は下で確認。</small></div>""")
         if r["weekly"] > 0 and r["short"] <= 0:
             st.warning("前週差は改善しても、直近5日は市場を上回っていません。比較期間の入れ替わりでも前週差は改善します。")
         if r["gain"] <= 0:
             st.write("業種ETF自体は直近5日で上昇していません。価格の反発を待ちます。")
+        try:
+            show_leaders(history,market,chosen,r,count)
+        except Exception as error:
+            st.warning(f"個別株の集計保留　{type(error).__name__}　{str(error)[:120]}")
         with st.expander(f"上昇転換の条件　{count} / 5　・　見送りの目安"):
             st.write(f"20日RS　前週 {r['prev']:+.2f} → 現在 {r['medium']:+.2f} pt（前日差 {r['daily']:+.2f} pt）")
             st.write(f"5日騰落率　{r['gain']:+.2f}%")
@@ -242,6 +253,172 @@ def show_momentum(z, history, market):
             st.write("未取得 ｜ 業種内の上昇銘柄比率60%以上・売買代金が20日平均の1.2倍以上。どちらも判定対象外です。")
             st.markdown("**個別株で確認すること**")
             st.write("候補では日足が雲の上にあり、転換線が基準線を上回るか確認。出来高を伴う直近高値の終値突破、または基準線付近からの反発を待ちます。")
-            st.write("5日・20日RSがともに0以下、または個別株が直近の押し安値を割れば買いの想定を撤回。事前に損切り位置と次の上値までの値幅を確認します。個別株は自動判定していません。")
+            st.write("5日・20日RSがともに0以下、または個別株が直近の押し安値を割れば買いの想定を撤回。事前に損切り位置と次の上値までの値幅を確認します。発注は行いません。")
     st.caption("暫定判定・勝率未検証　／　売買代金と上昇銘柄比率は未反映")
     return {r["name"]:r["phase"] for r in records}
+
+def holdings_url(fund):
+    if fund.endswith(".T"):
+        return f"https://www.nomura-am.co.jp/fund/monthly_holdings/{fund[:-2]}_brd_data.xlsx"
+    return f"https://www.ssga.com/us/en/individual/library-content/products/fund-data/etfs/us/holdings-daily-us-en-{fund.lower()}.xlsx"
+
+
+def parse_holdings(data, fund):
+    from io import BytesIO
+    import zipfile, re, unicodedata
+    from xml.etree import ElementTree as ET
+    jp = fund.endswith(".T")
+    with zipfile.ZipFile(BytesIO(data)) as book:
+        strings = []
+        if "xl/sharedStrings.xml" in book.namelist():
+            strings = ["".join(t.text or "" for t in item.iterfind(".//{*}t"))
+                       for item in ET.fromstring(book.read("xl/sharedStrings.xml"))]
+        rows = []
+        sheet = "sheet2" if jp else "sheet1"
+        for row in ET.fromstring(book.read(f"xl/worksheets/{sheet}.xml")).iterfind(".//{*}row"):
+            cells = {}
+            for cell in row.findall("{*}c"):
+                value = cell.findtext("{*}v") or ""
+                if cell.get("t") == "s" and value:
+                    value = strings[int(value)]
+                if cell.get("t") == "inlineStr":
+                    value = "".join(t.text or "" for t in cell.iterfind(".//{*}t"))
+                cells[cell.get("r").rstrip("0123456789")] = value.strip()
+            if cells:
+                rows.append(cells)
+    if jp:
+        if rows[0]["A"] != fund[:-2] or "純資産比率" not in rows[2]["H"]:
+            raise ValueError("銘柄コードか組入比率の列が不一致")
+        date = pd.to_datetime(rows[1]["B"].split("現在")[0], format="%Y年%m月%d日")
+    else:
+        if rows[1]["B"] != fund or rows[3]["E"] != "Weight":
+            raise ValueError("ファンドまたは列が不一致")
+        date = pd.to_datetime(rows[2]["B"].split()[-1], format="%d-%b-%Y")
+    stocks = []
+    for row in rows[3 if jp else 4:]:
+        code = row.get("B","").replace(".","-")
+        if not re.fullmatch(r"[0-9][0-9A-Z]{3}" if jp else r"[A-Z]{1,5}(-[A-Z])?",code):
+            continue
+        try:
+            weight = float(row["H" if jp else "E"])*(100 if jp else 1)
+            name = unicodedata.normalize("NFKC",row["D" if jp else "A"])
+        except (KeyError,ValueError):
+            continue
+        if 0 < weight <= 100 and name and (jp or row.get("H")=="USD"):
+            stocks.append((code+".T" if jp else code,name,weight))
+    stocks.sort(key=lambda x:x[2],reverse=True)
+    if not stocks or sum(s[2] for s in stocks)>102:
+        raise ValueError("組入比率を確認できません")
+    return date, stocks[:12]
+
+
+def get_holdings(fund):
+    from urllib.request import urlopen
+    with urlopen(holdings_url(fund), timeout=10) as response:
+        return parse_holdings(response.read(8000000),fund)
+
+
+def compare_stocks(members, days):
+    import pandas as pd
+    import yfinance as yf
+    data = yf.download([s[0] for s in members],period="6mo",auto_adjust=True,
+                       progress=False,threads=4,timeout=10,multi_level_index=True)
+    data.index=pd.to_datetime(data.index).tz_localize(None).normalize()
+    result=[]
+    for code,name,weight in members:
+        if code not in data["Close"]:
+            continue
+        x=data.xs(code,level=1,axis=1).sort_index().loc[:days[-1]]
+        c=x.Close.reindex(days)
+        if c.tail(6).isna().any() or c.tail(6).min()<=0:
+            continue
+        price=c.iloc[-1]
+        change=100*(price/c.iloc[-6]-1)
+        rec=dict(code=code,name=name,weight=weight,price=price,change=change,
+                 impact=weight*change/100,setup=False,trigger=False,reason="日足不足")
+        result.append(rec)
+        if len(x)<78 or x.tail(78)[["Close","High","Low"]].isna().any().any() or c.tail(21).isna().any():
+            continue
+        def mid(n,offset=0):
+            v=x.iloc[len(x)-n-offset:len(x)-offset]
+            return (v.High.max()+v.Low.min())/2
+        cloud=max((mid(9,26)+mid(26,26))/2,mid(52,26))
+        high=x.High.iloc[-21:-1].max()
+        volume=x.Volume.iloc[-21:-1].mean()
+        vr=x.Volume.iloc[-1]/volume if volume>0 else float("nan")
+        setup=price>cloud and mid(9)>mid(26) and price>c.iloc[-21] and change>0
+        trigger=setup and price>high and vr>=1.2
+        reason=("高値突破・出来高増" if trigger else "出来高の確認待ち" if setup and price>high
+                else "高値突破待ち" if setup else "雲の上抜け待ち" if price<=cloud
+                else "転換線の上抜け待ち" if mid(9)<=mid(26) else "反発待ち")
+        rec.update(setup=setup,trigger=trigger,reason=reason,high=high,base=mid(26),vr=vr)
+    return result
+
+def show_leaders(history, market, chosen, r, count):
+    import streamlit as st
+    from html import escape
+    jp = market=="日本"
+    fund=(JP if jp else US)[chosen]
+    days=history[20].index.tz_localize(None).normalize()
+    date,members=st.cache_data(ttl=21600,show_spinner="公式の組入比率を確認中")(get_holdings)(fund)
+    lag=(days[-1]-date).days
+    if lag<0 or lag>75:
+        st.warning(f"組入基準日 {date:%Y/%m/%d} と株価の時点が合わないため寄与推計は保留。")
+        return
+    results=st.cache_data(ttl=3600,show_spinner="主要銘柄の株価・出来高を照合中")(compare_stocks)(members,days)
+    if not results:
+        st.warning("同じ期間の個別株データがありません。")
+        return
+    for x in results:
+        x["label"]=escape(x["name"])+"　"+x["code"].removesuffix(".T")
+    leaders=sorted(results,key=lambda x:-x["impact"])
+    gainers=sorted(results,key=lambda x:-x["change"])
+    watch=sorted([x for x in results if x["setup"] and x["change"]>r["gain"]],
+                 key=lambda x:(not x["trigger"],-x["impact"]))
+    def money(p):
+        return (f"{p:,.2f}".rstrip("0").rstrip(".")+"円") if jp else f"${p:,.2f}"
+    total=sum(x["weight"] for x in results)
+    st.markdown("### 上昇を牽引した銘柄")
+    st.caption(f"{days[-6]:%m/%d} → {days[-1]:%m/%d}　組入上位 {len(members)} 銘柄中 {len(results)} 銘柄を集計　純資産の {total:.1f}%")
+    positive=[x for x in leaders if x["impact"]>0]
+    if positive:
+        lead=positive[0]
+        rows=""
+        for i,x in enumerate(positive[:3],1):
+            width=x["impact"]/lead["impact"]*100
+            rows+=f"""<div style="padding:9px 0"><div class="mn-row"><b>{i}　{x['label']}</b><b style="color:#69efd1">+{x['impact']:.2f} pt</b></div>
+            <div style="background:#2c3c51;margin:6px 0;height:5px;border-radius:5px"><div style="background:#52d5b6;height:100%;width:{width:.2f}%;border-radius:5px"></div></div>
+            <small>組入 {x['weight']:.2f}%　×　5日騰落 {x['change']:+.2f}%　／　{x['reason']}</small></div>"""
+        st.html(f'<div class="mn-card"><small>5日間の推定寄与度　上位{min(3,len(positive))}銘柄</small>{rows}</div>')
+        if gainers[0]["code"]!=lead["code"]:
+            st.write(f"上昇率首位は {gainers[0]['label']}（{gainers[0]['change']:+.2f}%）。推定寄与は {gainers[0]['impact']:+.2f} pt。")
+    else:
+        st.write("集計した銘柄にプラス寄与はありません。")
+    st.caption(f"組入比率は{date:%Y/%m/%d}時点で固定。ETFの実際の寄与度とは差があります。")
+    st.markdown("### 買い候補の確認")
+    if len(results)*2<len(members):
+        st.warning("取得が半数未満のため候補判定を保留。")
+    elif r["priority"]=="見送り":
+        st.write("業種の勢いが弱く、新規買い候補の選定は見送り。")
+    elif not watch:
+        st.write("個別条件を満たす銘柄はありません。業種より強く、雲の上で上昇している銘柄を待ちます。")
+    else:
+        if count<5:
+            st.caption("業種の転換条件は未達。以下は監視用です。")
+        for x in watch[:3]:
+            vr=f"{x['vr']:.2f}倍" if pd.notna(x["vr"]) else "不明"
+            badge="押し目待ち" if x["change"]>=5 else x["reason"]
+            note=(f"急伸後。基準線 {money(x['base'])} 付近で下げ止まり、反発するか確認。" if x["change"]>=5 else
+                  "高値を突破。翌日も突破水準を維持するか確認。" if x["trigger"] else
+                  f"終値で {money(x['high'])} を上回り、出来高が20日平均の1.2倍以上になるか確認。")
+            st.html(f"""<div class="mn-card"><div class="mn-row"><b>{x['label']}</b><em>{badge}</em></div>
+            <div class="mn-note">終値 {money(x['price'])}　·　5日 {x['change']:+.2f}%　·　業種比 {x['change']-r['gain']:+.2f} pt</div>
+            <small>直近20日高値 {money(x['high'])}　／　出来高 {vr}</small>
+            <div class="mn-note" style="color:#ffda8a">{note}</div></div>""")
+    with st.expander("調べた銘柄の一覧・選定ルール"):
+        st.write("終値が雲の上、転換線が基準線より上、5日・20日騰落率がプラス、5日騰落率が業種ETFを上回る銘柄。出来高を伴う高値突破を優先し、次に推定寄与順で最大3銘柄を表示。")
+        st.write("高値と出来高平均は判定日を除く20営業日。5日で5%以上上昇した銘柄は押し目を優先。基準線は参考値。分割・配当調整後の日足を使用。")
+        st.dataframe(pd.DataFrame([{"銘柄":x["label"],"5日%":round(x["change"],2),"寄与pt":round(x["impact"],2),"比率%":round(x["weight"],2),"個別条件":x["reason"]} for x in leaders]),hide_index=True,use_container_width=True)
+        missing=[code for code,_,_ in members if code not in {x["code"] for x in results}]
+        if missing: st.caption("未取得　"+"、".join(missing))
+        st.markdown(f"[{fund} 組入明細（Excel）]({holdings_url(fund)})　／　株価 Yahoo Finance")
