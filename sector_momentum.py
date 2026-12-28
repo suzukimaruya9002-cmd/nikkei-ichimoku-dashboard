@@ -375,6 +375,25 @@ def show_leaders(history, market, chosen, r, count):
         st.warning(f"組入基準日 {date:%Y/%m/%d} と株価の時点が合わないため寄与推計は保留。")
         return
     results=st.cache_data(ttl=3600,show_spinner="主要銘柄の株価・出来高を照合中")(compare_stocks)(members,tuple(days.strftime("%Y-%m-%d")))
+    if jp and chosen in ("不動産","運輸物流","医薬品","小売") and len(results)<len(members):
+        from market_compare import SNAP, refresh
+        available=None
+        if days[-1]==pd.Timestamp("2026-12-28") and days[-6]==pd.Timestamp("2026-12-21"):
+            available=SNAP[chosen]
+        elif days[-1]>pd.Timestamp("2026-12-28"):
+            try:
+                latest=refresh([chosen],pd.Timestamp.now(tz="Asia/Tokyo").date())
+                if latest and latest[0]==str(days[-1].date()):available=latest[1]
+            except Exception:
+                pass
+        found={x["code"] for x in results}
+        weights={code:w for code,_,w in members}
+        for name,symbol,price,pe,change,*_ in available or []:
+            code=symbol+".T"
+            if code in found or code not in weights:continue
+            weight=weights[code]
+            results.append(dict(code=code,name=name,weight=weight,price=price,change=change,
+                impact=weight*change/100,setup=False,trigger=False,reason="寄与のみ・個別判定保留"))
     if not results:
         st.warning("同じ期間の個別株データがありません。")
         return
@@ -405,7 +424,9 @@ def show_leaders(history, market, chosen, r, count):
         st.write("集計した銘柄にプラス寄与はありません。")
     st.caption(f"組入比率は{date:%Y/%m/%d}時点で固定。ETFの実際の寄与度とは差があります。")
     st.markdown("### 買い候補の確認")
-    if len(results)*2<len(members):
+    if sum("high" in x for x in results)*2<len(members):
+        st.caption("一目均衡表・出来高の履歴が不足しているため個別の買い判定は保留。上の「3D比較」で株価・PER・騰落率を確認できます。" if jp and chosen in ("不動産","運輸物流","医薬品","小売") else "個別の日足履歴不足のため買い判定を保留。")
+    elif len(results)*2<len(members):
         st.warning("取得が半数未満のため候補判定を保留。")
     elif r["priority"]=="見送り":
         st.write("業種の勢いが弱く、新規買い候補の選定は見送り。")
@@ -427,7 +448,7 @@ def show_leaders(history, market, chosen, r, count):
     with st.expander("調べた銘柄の一覧・選定ルール"):
         st.write("終値が雲の上、転換線が基準線より上、5日・20日騰落率がプラス、5日騰落率が業種ETFを上回る銘柄。出来高を伴う高値突破を優先し、次に推定寄与順で最大3銘柄を表示。")
         st.write("高値と出来高平均は判定日を除く20営業日。5日で5%以上上昇した銘柄は押し目を優先。基準線は参考値。分割・配当調整後の日足を使用。")
-        st.dataframe(pd.DataFrame([{"銘柄":x["label"],"5日%":round(x["change"],2),"寄与pt":round(x["impact"],2),"比率%":round(x["weight"],2),"個別条件":x["reason"]} for x in leaders]),hide_index=True,use_container_width=True)
+        st.dataframe(pd.DataFrame([{"銘柄":x["name"]+"　"+x["code"].removesuffix(".T"),"5日%":round(x["change"],2),"寄与pt":round(x["impact"],2),"比率%":round(x["weight"],2),"個別条件":x["reason"]} for x in leaders]),hide_index=True,use_container_width=True)
         missing=[code for code,_,_ in members if code not in {x["code"] for x in results}]
         if missing: st.caption("未取得　"+"、".join(missing))
         st.markdown(f"[{fund} 組入明細（Excel）]({holdings_url(fund)})　／　株価 Yahoo Finance")
