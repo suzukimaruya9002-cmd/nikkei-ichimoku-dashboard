@@ -1056,8 +1056,13 @@ if page=="セクターモメンタム":
             z["score"]=pd.to_numeric(z.score,errors="coerce")
             z["coverage"]=pd.to_numeric(z.coverage,errors="coerce")
             z=z[z.score.between(0,100)&z.coverage.between(0,100)].sort_values("score",ascending=False)
-            st.caption("取得基準時刻："+pd.Timestamp(times[0]).tz_convert("Asia/Tokyo").strftime("%Y/%m/%d %H:%M JST")+"｜過去の保存結果。リアルタイムではありません。")
+            st.caption("基準時刻："+pd.Timestamp(times[0]).tz_convert("Asia/Tokyo").strftime("%Y/%m/%d %H:%M JST")+"｜リアルタイムではありません。")
             if rs_history is not None:
+                try:
+                    phases=sector_api["show_momentum"](z,rs_history,market)
+                    z["phase"]=z.sector.map(phases).fillna("データ不足")
+                except Exception as phase_error:
+                    st.warning(f"局面判定を保留：{phase_error}")
                 try:
                     sector_api["show_relative_strength"](rs_history, market)
                 except Exception as chart_error:
@@ -1080,7 +1085,7 @@ if page=="セクターモメンタム":
         st.warning(f"保存結果の読込保留: {e}")
     with st.expander("評価方法・分析予定"):
         st.write("5日騰落率20点、20日騰落率20点、相対強度20点、売買代金増加20点、上昇銘柄比率10点、加速10点（暫定）。")
-        st.write("初動・加速・成熟・失速を分類。朝6時・昼12時・夕18時の自動分析とのデータ連携が必要です。")
+        st.write("局面は低迷・初動・上昇転換・上昇継続・減速・失速の6分類。前週差は5営業日前と比較し、局面判定には常に20日RSの変化を使用します。")
         st.caption("売買代金の増加は純資金流入を意味しません。配点の有効性は未検証。")
     st.stop()
 if page=="仮想売買・戦略検証":
