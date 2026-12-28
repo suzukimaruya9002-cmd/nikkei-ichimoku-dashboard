@@ -122,3 +122,121 @@ def show_relative_strength(history, market):
                                  ticktext=frame.index.strftime("%m/%d")[::-15][::-1],showgrid=False))
     st.plotly_chart(fig, use_container_width=True, theme=None, config={"displayModeBar":False})
     st.caption("直近最大60営業日。各線はその日までの各期間の市場との差。0より上で市場を上回り、右上がりで相対強度が改善。")
+
+
+def assess_momentum(short, medium, long, yesterday, week_ago, gain):
+    if any(pd.isna(x) for x in (short, medium, long, yesterday, week_ago, gain)):
+        return "データ不足", "判定保留", [], False
+    daily, weekly = medium - yesterday, medium - week_ago
+    checks = [
+        ("5日RSが＋2pt以上", short >= 2),
+        ("20日RSが5営業日前の0以下からプラスへ", week_ago <= 0 < medium),
+        ("20日RSの前週差が＋2pt以上", weekly >= 2),
+        ("20日RSが前日より改善", daily > 0),
+        ("業種ETFの5日騰落率がプラス", gain > 0),
+    ]
+    if short > 0 and medium > 0:
+        if week_ago <= 0:
+            phase = "上昇転換"
+        elif weekly >= 0:
+            phase = "上昇継続"
+        else:
+            phase = "減速"
+    elif medium > 0:
+        phase = "減速"
+    elif short > 0 and weekly > 0:
+        phase = "初動"
+    elif week_ago > 0 or yesterday > 0 or (long > 0 and short <= 0):
+        phase = "失速"
+    else:
+        phase = "低迷"
+    emerging = phase in ("初動", "上昇転換") and daily > 0 and gain > 0
+    priority = "高・個別株を確認" if all(ok for _, ok in checks) else (
+        "中・押し目待ち" if phase == "上昇継続" and gain > 0 and daily >= 0
+        else "監視" if phase in ("初動", "上昇転換", "上昇継続") else "見送り")
+    return phase, priority, checks, emerging
+
+
+def show_momentum(z, history, market):
+    import streamlit as st
+    records = []
+    h = history[20]
+    for v in z.itertuples():
+        name = v.sector
+        short, medium, long = [history[n][name].iloc[-1] for n in (5, 20, 60)]
+        daily_base, weekly_base = h[name].iloc[-2], h[name].iloc[-6]
+        gain = float(v.return_5d.rstrip("%"))
+        phase, priority, checks, emerging = assess_momentum(
+            short, medium, long, daily_base, weekly_base, gain)
+        records.append(dict(name=name, phase=phase, priority=priority, checks=checks,
+                            emerging=emerging, short=short, medium=medium, long=long,
+                            prev=weekly_base, daily=medium-daily_base, weekly=medium-weekly_base,
+                            gain=gain, score=v.score))
+    if not records:
+        return {}
+    new = sorted([r for r in records if r["emerging"]],
+                 key=lambda r: (all(ok for _,ok in r["checks"]), r["weekly"], r["short"]),
+                 reverse=True)
+    st.subheader("モメンタムの見方")
+    st.write(f"{h.index[-1]:%Y/%m/%d} 終値 ｜ {market} ｜ {len(records)}業種")
+    st.caption("数日〜数週間の監視候補。優先度は個別株を調べる順番です。条件の有効性は未検証で、上昇確率を示しません。")
+    first, second = st.tabs([f"勢いが出始めた業種（{len(new)}）", "今強い業種"])
+    def listing(items, early):
+        if not items:
+            st.info("初動・上昇転換の条件に合う業種はありません。")
+            return
+        rows = []
+        for i,r in enumerate(items,1):
+            value = f'{r["weekly"]:+.2f}pt' if early else f'{r["score"]:.1f}点'
+            rows.append(f"""<tr><td>{i}　{r['name']}</td><td>{r['phase']}</td>
+                <td>{value}</td><td>{r['priority'].split('・')[0]}</td></tr>""")
+        metric = "20日RS前週差" if early else "暫定点"
+        st.html(f"""<style>.momentum-list{{color:#f4f7fa;background:#10151d;width:100%;border-collapse:collapse;font-size:clamp(12px,3vw,15px)}}
+        .momentum-list td,.momentum-list th{{padding:8px 4px;text-align:left;border-bottom:1px solid #334154}}
+        .momentum-list th{{color:#b3c9e4}}.momentum-list td:nth-child(3){{color:#fcd477;white-space:nowrap}}</style>
+        <table class="momentum-list"><thead><tr><th>順位・業種</th><th>局面</th><th>{metric}</th><th>優先度</th></tr></thead>
+        <tbody>{''.join(rows)}</tbody></table>""")
+    with first:
+        st.write("初動・上昇転換のうち、5日騰落率と20日RSの前日差がプラスの業種。5条件達成を優先し、次に前週差が大きい順です。")
+        listing(new, True)
+    with second:
+        st.write("5日・20日騰落率、20日RS、短期の加速を使った従来の暫定スコア順です。")
+        listing(records, False)
+    by_name = {r["name"]:r for r in records}
+    names = list(dict.fromkeys([r["name"] for r in new]+list(by_name)))
+    detail_key = "momentum_detail_"+market
+    def sync_chart():
+        st.session_state["rs_sector_"+market] = st.session_state[detail_key]
+    chosen = st.selectbox("判定理由を見る業種", names, key=detail_key, on_change=sync_chart)
+    if "rs_sector_"+market not in st.session_state:
+        sync_chart()
+    r = by_name[chosen]
+    phase = r["phase"]
+    st.markdown(f"**{chosen} ｜ {phase} ｜ {r['priority']}**")
+    if r["checks"]:
+        st.write(f"20日RSは5営業日前の {r['prev']:+.2f} → {r['medium']:+.2f} pt（前日差 {r['daily']:+.2f} pt）。"
+                 f"5日RS {r['short']:+.2f} pt、60日RS {r['long']:+.2f} pt、5日騰落率 {r['gain']:+.2f}%。")
+        guidance = {
+            "上昇転換": "20日RSがプラスに転換。5日RSがプラスを保つ間に、個別株の高値突破か押し目からの反発を確認。",
+            "初動": "短期は市場を上回る一方、20日RSはまだ0以下。5日RSを維持し、20日RSが0を超えるまで監視。",
+            "上昇継続": "5日・20日とも市場を上回っています。個別株の押し目で安値が切り上がるか確認。",
+            "減速": "20日RSはプラスでも、短期の優位か週単位の改善が弱まっています。5日RSと20日RS前週差がともにプラスになるまで待機。",
+            "失速": "20日RSは0以下。新規買いを見送り、保有中は直近の押し安値と撤退条件を再確認。",
+            "低迷": "20日RSは0以下。5日RSと20日RS前週差がともにプラスになるまで見送り。",
+        }
+        st.write(guidance[phase])
+        if phase == "上昇転換" and r["long"] > 0:
+            st.write("60日でも市場を上回っており、上昇再開の候補です。")
+        if r["weekly"] > 0 and r["short"] <= 0:
+            st.warning("前週差は改善しても、直近5日は市場を上回っていません。比較期間の入れ替わりでも前週差は改善します。")
+        if r["gain"] <= 0:
+            st.write("業種ETF自体は直近5日で上昇していません。価格の反発を待ちます。")
+        if r["gain"] >= 5:
+            st.warning("5日で5%以上上昇。急伸後の追い買いを避け、押し目を優先。")
+        st.markdown("**上昇転換を調べる5条件**")
+        st.write("　／　".join(("✓ " if ok else "未達・")+label for label,ok in r["checks"]))
+        st.write("未取得 ｜ 業種内の上昇銘柄比率60%以上・売買代金が20日平均の1.2倍以上。どちらも判定対象外です。")
+        st.markdown("**個別株で確認すること**")
+        st.write("候補では日足が雲の上にあり、転換線が基準線を上回るか確認。出来高を伴う直近高値の終値突破、または基準線付近からの反発を待ちます。")
+        st.write("5日・20日RSがともに0以下、または個別株が直近の押し安値を割れば買いの想定を撤回。事前に損切り位置と次の上値までの値幅を確認します。個別株は自動判定していません。")
+    return {r["name"]:r["phase"] for r in records}
