@@ -49,6 +49,44 @@ def _fmt(n, suffix="", decimals=2):
     n=finite(n)
     return "未取得" if n is None else f"{n:,.{decimals}f}{suffix}"
 
+def price_chart(stock, mode, now, result, key):
+    from stock_trade_analysis import closed_bars
+    import plotly.graph_objects as go
+    metrics = result["metrics"]
+    high = metrics.get("直近高値（判定足除外）")
+    if high is None:
+        st.caption("抵抗線は確定足の検証後に表示します。")
+        return
+    bars = closed_bars(stock, mode, now)
+    swing = mode == "swing"
+    bars = bars.tail(60) if swing else bars[bars.index.date == bars.index[-1].date()]
+    window = bars.iloc[-21:-1] if swing else bars.iloc[:-1]
+    fmt = "%m/%d" if swing else "%H:%M"
+    when = window.High.idxmax().strftime(fmt)
+    label = "直前20営業日" if swing else "当日・判定足の前まで"
+    st.html(f'<div style="background:#101927;color:#ffe479;padding:10px">抵抗線候補　{high:,.2f}円（{label}の高値・{when}）</div>')
+    fig = go.Figure(go.Candlestick(x=bars.index.strftime(fmt), open=bars.Open, high=bars.High,
+                    low=bars.Low, close=bars.Close, showlegend=False,
+                    increasing_line_color="#4ad4b2", decreasing_line_color="#ff8787"))
+    levels = [("高値", high, "#ffe479")]
+    monitor = metrics["突破監視水準"]
+    if monitor != high:
+        levels.append(("雲上限" if swing else "VWAP", monitor, "#caa6ff"))
+    for name, title, color in [("高値突破","買い検討","#82cbff"),("押し目反発","押し目","#68e6be")]:
+        if result["plans"].get(name):
+            levels.append((title, result["plans"][name]["entry"], color))
+    for title, value, color in levels:
+        fig.add_scatter(x=[bars.index[0].strftime(fmt),bars.index[-1].strftime(fmt)],
+                        y=[value,value], mode="lines", line=dict(color=color,dash="dash"),
+                        name=f"{title} {value:,.2f}円")
+    fig.update_layout(height=350, margin=dict(l=5,r=5,t=5,b=5), paper_bgcolor="#101927",
+                      plot_bgcolor="#101927", font_color="#eff6ff", legend_orientation="h",
+                      xaxis=dict(type="category",rangeslider_visible=False,nticks=6),
+                      yaxis=dict(side="right",gridcolor="#28394e"))
+    st.plotly_chart(fig, key="levels_"+key, theme=None, use_container_width=True)
+    st.caption("破線は最終確定足時点の水準。買い検討価格は高値・終値・"+("雲上限" if swing else "VWAP")+"の最大値に0.1ATRを加算。")
+
+
 def render_panel(code, name, key):
     st.markdown(f"**{name}（{code.removesuffix('.T')}）｜売買分析**")
     mode=st.radio("分析方式",["スイング（日足）","デイトレ（5分足）"],key=key+"_mode",horizontal=True)
@@ -100,6 +138,7 @@ def render_panel(code, name, key):
     if result["warnings"]:
         for warning in result["warnings"]: st.warning(warning)
     st.html('<div style="font-weight:700;color:#ffda8a;background:#172638;padding:10px;border-radius:8px">'+result["status"]+'</div>')
+    price_chart(stock, mode, now, result, key)
     for label in ("高値突破","押し目反発"):
         p=result["plans"].get(label)
         st.markdown("**"+label+"**")
