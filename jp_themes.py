@@ -218,7 +218,15 @@ def theme_style(st):
     .st-key-momentum_ui{gap:10px!important}
     .st-key-momentum_ui [data-testid=stTextInput] [data-baseweb=input],.st-key-momentum_ui [data-testid=stTextInput] input{background:#101d2b!important;color:#ecf5ff!important;border-radius:10px;font-size:16px}
     .st-key-momentum_ui input::placeholder{color:#abc1d8!important}
+    .st-key-jp_view,.st-key-market_pick,[data-testid=stElementContainer]:has(.st-key-jp_view),[data-testid=stElementContainer]:has(.st-key-market_pick){width:100%!important;max-width:100%!important}
+    :is(.st-key-jp_view,.st-key-market_pick) [role=radiogroup]{display:grid!important;grid-template-columns:repeat(4,1fr);gap:5px!important;width:100%!important}
+    .st-key-jp_view [role=radiogroup]{grid-template-columns:1fr 1.7fr 1fr!important}
+    :is(.st-key-jp_view,.st-key-market_pick) [role=radiogroup] label{width:100%!important;min-height:42px!important;justify-content:center!important;white-space:nowrap}
     .st-key-momentum_ui [role=radiogroup]{flex-wrap:nowrap!important}
+    [class*="st-key-tmrow_"] button [data-testid=stMarkdownContainer]{width:100%!important}
+    .tmhead>span{text-align:center}
+    .st-key-momentum_ui [data-testid=stTextInput] [data-baseweb=input]{border:1px solid #405a73!important}
+    .st-key-momentum_ui [data-testid=stTextInput] [data-baseweb=input]:focus-within{border-color:#91ceff!important}
     .st-key-momentum_ui [role=radiogroup] label{min-height:42px!important;padding-inline:1px!important}
     .st-key-momentum_ui [role=radiogroup] label p{white-space:nowrap;font-weight:600}
     .st-key-momentum_ui button:focus-visible{outline:2px solid #90d4ff!important}
@@ -260,7 +268,7 @@ def overview(st,rows,rs,names,days,ranked,preview,size,detail):
         bands=[sorted([t for t in proxy if preview[t][0]==i],key=lambda t:-preview[t][1]) for i in range(5)]
         display=[(REFERENCE[i][0],len(bands[i])) for i in range(5)]
     else:
-        display=[(label if i!=4 else "減速等",len(groups[label]) if valid else "—") for i,(label,_,_) in enumerate(STAGES)]
+        display=[(label if i!=4 else "減速・失速",len(groups[label]) if valid else "—") for i,(label,_,_) in enumerate(STAGES)]
     state=st.session_state
     def choose(i):
         state["jp_band"]=None if state.get("jp_band")==i else i
@@ -311,6 +319,8 @@ def overview(st,rows,rs,names,days,ranked,preview,size,detail):
     modes=["局面別",middle,"強さ順"]
     view=st.radio("一覧の表示",[0,1,2],format_func=lambda i:modes[i],key="jp_view",horizontal=True,label_visibility="collapsed",on_change=switch)
     band=state.get("jp_band")
+    if band is not None and not display[band][1]:
+        state["jp_band"]=band=None
     if band is not None:
         st.button(display[band][0]+" のみ表示　× 解除",key="clear_phase",on_click=switch,use_container_width=True)
     def ref_table(i,prefix):
@@ -411,7 +421,8 @@ def render_main(st,SNAP,stock_row,_permitted,download):
         if src.startswith("保存"):
             st.caption("先行15日は20営業日前から5営業日前まで。直近5日とは重なりません。")
             st.caption("出典　既存の3D比較（Yahoo!ファイナンス・Yahoo Finance・IR BANK）")
-            with st.expander("参考分類の計算方法と正式判定の違い"):
+            with st.container():
+                st.markdown("**参考分類の計算方法と正式判定の違い**")
                 st.write("5日・20日の値が全社分あるテーマから重複を除き、銘柄ごとに等金額で平均。検索しても比較対象は固定です。各列はテーマ平均からこの平均を引いた差（pt）。")
                 st.write("先行15日（%）＝100 × ((100＋20日騰落率) ÷ (100＋5日騰落率) − 1)。各銘柄の丸め済み保存値から逆算した概算です。")
                 for label,hint in REFERENCE:
