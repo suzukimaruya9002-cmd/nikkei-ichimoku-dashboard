@@ -74,8 +74,9 @@ def render_market():
         runpy.run_path(str(Path(__file__).with_name("market_compare.py")))["render"]()
         st.stop()
     if pick=="日本株":
-        from jp_themes import render
-        render()
+        import runpy
+        from pathlib import Path
+        runpy.run_path(str(Path(__file__).resolve().with_name("jp_themes.py")))["render"]()
         return
     scope="投資テーマ" if pick=="米国テーマ" else "公式業種"
     market="米国"
@@ -142,7 +143,7 @@ def render_market():
     except Exception as e:
         st.warning(f"保存結果の読込保留: {e}")
     with st.expander("判定基準と注意点"):
-        st.write("Yahoo Financeの調整後終値を使用。現地当日を除外。日本は東証33業種を17の業種ETFで代用し、米国は11業種ETFを使用。")
+        st.write("Yahoo Financeの調整後終値を使用。現地当日を除外。米国は11業種ETFを使用。")
         st.write("初動・上昇転換で5日騰落率と20日RS前日差がプラスの業種を抽出。5条件達成を優先し、次に20日RS前週差の降順で表示。5日で5%以上上昇すると注意を表示。")
         st.write("5日騰落率20点、20日騰落率20点、相対強度20点、売買代金増加20点、上昇銘柄比率10点、加速10点（暫定）。")
         st.write("局面は低迷・初動・上昇転換・上昇継続・減速・失速の6分類。前週差は5営業日前と比較し、局面判定には常に20日RSの変化を使用します。")
