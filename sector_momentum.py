@@ -57,21 +57,9 @@ def ranking(market, with_history=False):
 
 
 # Fixed illustrative theme membership; equal-weight, not official indices.
+from jp_themes import THEMES as JP_THEMES
 THEMES = {
-    "日本": {
-        # 2026-12-29: split former semiconductor equipment theme; add cable, steel and resources.
-        "半導体前工程": {"8035.T":"東京エレクトロン","7735.T":"SCREEN"},
-        "半導体後工程": {"6146.T":"ディスコ","6315.T":"TOWA"},
-        "半導体検査": {"6857.T":"アドバンテスト","6920.T":"レーザーテック"},
-        "半導体基板": {"4062.T":"イビデン","4004.T":"レゾナック（基板材料）"},
-        "光通信・電線": {"5803.T":"フジクラ","5801.T":"古河電工","5802.T":"住友電工"},
-        "電力ケーブル": {"5805.T":"SWCC","5802.T":"住友電工","5801.T":"古河電工"},
-        "鉄鋼": {"5401.T":"日本製鉄","5411.T":"JFEホールディングス","5406.T":"神戸製鋼所"},
-        "非鉄・資源": {"5016.T":"JX金属","5713.T":"住友金属鉱山","5706.T":"三井金属"},
-        "電力設備": {"6501.T":"日立製作所","6508.T":"明電舎","6504.T":"富士電機"},
-        "防衛・造船": {"7011.T":"三菱重工","7012.T":"川崎重工","7013.T":"IHI"},
-        "FA・ロボット": {"6954.T":"ファナック","6506.T":"安川電機","6861.T":"キーエンス"},
-    },
+    "日本": JP_THEMES,
     "米国": {
         "半導体": {"NVDA":"NVIDIA","AMD":"AMD","AVGO":"Broadcom"},
         "半導体製造装置": {"AMAT":"Applied Materials","LRCX":"Lam Research","KLAC":"KLA"},
@@ -571,4 +559,3 @@ def show_leaders(history, market, chosen, r, count):
         missing=[code for code,_,_ in members if code not in {x["code"] for x in results}]
         if missing: st.caption("未取得　"+"、".join(missing))
         st.markdown(f"[{fund} 組入明細（Excel）]({holdings_url(fund)})　／　株価 Yahoo Finance")
-
