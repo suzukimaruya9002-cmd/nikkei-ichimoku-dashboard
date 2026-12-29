@@ -208,7 +208,46 @@ REFERENCE = [
 ]
 
 
-def overview(st,rows,rs,names,days,ranked,preview,size):
+def theme_style(st):
+    tints = "".join(f"""
+    .st-key-band_{i} button{{border-top:3px solid {tone}!important}}
+    .st-key-band_{i} button p{{color:{tone}!important}}
+    .st-key-band_{i} button[kind=primary]{{background:{tone}25!important;box-shadow:inset 0 0 0 1px {tone}}}
+    """ for i,(_,tone,_) in enumerate(STAGES))
+    st.html("""<style>
+    .st-key-momentum_ui{gap:10px!important}
+    .st-key-momentum_ui [data-testid=stTextInput] [data-baseweb=input],.st-key-momentum_ui [data-testid=stTextInput] input{background:#101d2b!important;color:#ecf5ff!important;border-radius:10px;font-size:16px}
+    .st-key-momentum_ui input::placeholder{color:#abc1d8!important}
+    .st-key-momentum_ui [role=radiogroup]{flex-wrap:nowrap!important}
+    .st-key-momentum_ui [role=radiogroup] label{min-height:42px!important;padding-inline:1px!important}
+    .st-key-momentum_ui [role=radiogroup] label p{white-space:nowrap;font-weight:600}
+    .st-key-momentum_ui button:focus-visible{outline:2px solid #90d4ff!important}
+    .st-key-phases{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px!important}
+    .st-key-phases button{padding:6px 0!important;min-height:68px!important}
+    .st-key-phases button p{font-size:clamp(11px,3.1vw,14px)!important;line-height:1.35!important;white-space:nowrap}
+    .st-key-phases strong{display:block;font-size:22px;line-height:1.3;font-variant-numeric:tabular-nums}
+    [class*="st-key-blockjp_"]{border:1px solid #283a4c;border-radius:14px;overflow:hidden;background:#101c2a;gap:0!important}
+    [class*="st-key-tmrow_"]{display:grid!important;grid-template-columns:41% 59%;align-items:center;gap:0!important;border-top:1px solid #26384a}
+    [class*="st-key-tmrow_"]:hover,[class*="st-key-tmrow_"]:has(button[kind=primary]){background:#1b3549}
+    [class*="st-key-tmrow_"] button{min-height:50px!important;padding:7px 3px 7px 10px!important;background:transparent!important;border:0!important;justify-content:flex-start!important;text-align:left!important}
+    [class*="st-key-tmrow_"] button p{color:#a1d6ff!important;font-size:clamp(13px,3.5vw,16px)!important;line-height:1.4!important;text-align:left!important;font-weight:600}
+    [class*="st-key-openjp_"]{border-left:3px solid #80caff;padding:12px;background:#0a1522;gap:9px!important}
+    .jpTitle{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:700;font-size:18px}
+    .jpDate{font-size:13px;font-weight:500;color:#bfd0df;font-variant-numeric:tabular-nums}
+    .jpStatus{border-radius:10px;padding:9px 12px;background:#29261f;color:#ffde87;font-size:13px;line-height:1.55}
+    .jpBand{padding:10px 12px;background:#152638;border-left:3px solid var(--tone)}
+    .jpBand b{color:var(--tone);font-size:16px}
+    .jpBand small{display:block;color:#c1d2e2;font-size:13px;margin-top:3px}
+    .jpBand span{float:right;font-size:13px;color:#d0dfed;background:#223a4e;border-radius:7px;padding:2px 8px}
+    .tmnums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;font-size:clamp(12px,3.35vw,15px);font-variant-numeric:tabular-nums;color:#dceaf7;font-weight:600}
+    .tmhead{display:grid;grid-template-columns:41% 59%;align-items:center;background:#101d2b;padding:8px 0}
+    .tmhead,.tmhead .tmnums{color:#b2c7da;font-size:clamp(11px,3vw,13px);font-weight:500}
+    .jpMeta{font-size:13px;color:#bed1e4;line-height:1.6}
+    @media(max-width:365px){.tmnums{font-size:11px}.st-key-phases{gap:3px!important}.st-key-phases button p{font-size:10px!important}}
+    """+tints+"</style>")
+
+
+def overview(st,rows,rs,names,days,ranked,preview,size,detail):
 
     valid = [t for t in names if rows[t]["checks"]]
     early = sorted([t for t in valid if rows[t]["emerging"]],
@@ -218,43 +257,48 @@ def overview(st,rows,rs,names,days,ranked,preview,size):
     pending = [t for t in names if t not in valid]
     proxy = [t for t in names if t in preview]
     if preview:
-        st.html(f'<div style="background:#17283a;color:#ffe479;padding:10px"><b>保存値の参考分類 ｜ {size}銘柄平均との比較</b><br>分類 {len(proxy)}/{len(names)}　｜　不足 {len(names)-len(proxy)}　｜　対TOPIX判定は保留</div>')
-        st.caption("先行15日は20営業日前から5営業日前まで。直近5日と重なりません。")
-        with st.expander("参考分類の計算方法と正式判定の違い"):
-            st.write("5日・20日の値が全社分あるテーマから重複を除き、銘柄ごとに等金額で平均。検索しても比較対象は固定です。各列はテーマ平均からこの平均を引いた差（pt）。")
-            st.write("先行15日（%）＝100 × ((100＋20日騰落率) ÷ (100＋5日騰落率) − 1)。各銘柄の丸め済み保存値から逆算した概算です。")
-            for label,hint in REFERENCE:
-                st.write(label+" ｜ "+hint)
-            st.write("参考分類から20日RSの前週差や転換5条件は判定できません。正式判定には各社と1306.Tの61営業日以上の許諾済み日足が必要です。")
         bands=[sorted([t for t in proxy if preview[t][0]==i],key=lambda t:-preview[t][1]) for i in range(5)]
-        display=[(REFERENCE[i][0],color,len(bands[i])) for i,(_,color,_) in enumerate(STAGES)]
+        display=[(REFERENCE[i][0],len(bands[i])) for i in range(5)]
     else:
-        display=[(label,color,len(groups[label]) if valid else "—") for label,color,_ in STAGES]
-        st.caption(f"対TOPIX連動ETF ｜ 局面判定 {len(valid)}/{len(names)}　｜　保留 {len(pending)}　｜　各社と1306.Tの61営業日以上の履歴が必要です。")
-    counts = "".join(f'<div style="border-top:3px solid {color};padding:7px 0;background:#132233;color:{color}">{label}<div style="font-size:21px;font-weight:700">{num}</div></div>' for label,color,num in display)
-    st.html(f'<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:3px;text-align:center;font-size:clamp(10px,2.9vw,13px);border-radius:9px;overflow:hidden">{counts}</div>')
-    st.html("""<style>
-    div[class*="st-key-tmrow_"]{display:grid!important;grid-template-columns:41% 59%;gap:0!important;align-items:center;border-bottom:1px solid #28394a;background:#101e2b}
-    div[class*="st-key-tmrow_"] button{background:transparent!important;border:0!important;justify-content:flex-start!important;text-align:left!important;padding:5px 8px!important}
-    div[class*="st-key-tmrow_"] button p{color:#91ceff!important;font-size:clamp(12px,3.2vw,15px)!important}
-    .tmnums{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;font-size:clamp(10px,2.8vw,14px);font-variant-numeric:tabular-nums;color:#c5d5e5}
-    </style>""")
+        display=[(label if i!=4 else "減速等",len(groups[label]) if valid else "—") for i,(label,_,_) in enumerate(STAGES)]
+    state=st.session_state
+    def choose(i):
+        state["jp_band"]=None if state.get("jp_band")==i else i
+        state["jp_view"]=0
+        state["jp_selected"]=None
+    def switch():
+        state["jp_band"]=None
+        state["jp_selected"]=None
     def select(t):
-        st.session_state["jp_focus"]=t
-        st.session_state["jp_detail_open"]=True
+        state["jp_selected"]=None if state.get("jp_selected")==t else t
+    with st.container(key="phases"):
+        for i,(label,num) in enumerate(display):
+            st.button(f"{label} **{num}**",key=f"band_{i}",type="primary" if state.get("jp_band")==i else "secondary",
+                      use_container_width=True,on_click=choose,args=(i,),disabled=not num or num=="—")
     def table(key,label,color,hint,items,cols,values):
-        st.html(f'<div style="background:#17283a;padding:9px;border-left:3px solid {color}"><b style="color:{color}">{label}　{len(items)}テーマ</b>　<small>{hint}</small></div>')
         if not items:
             return
-        st.html('<div style="display:grid;grid-template-columns:41% 59%;font-size:12px;color:#acc2da"><span>テーマ › 詳細</span><div class="tmnums">'+''.join(f'<span>{x}</span>' for x in cols)+'</div></div>')
-        for i,t in enumerate(items):
-            with st.container(key=f"tmrow_{key}_{i}"):
-                st.button(t+" ›",key=f"focus_{key}_{t}",on_click=select,args=(t,),use_container_width=True)
-                cells=""
-                for v in values(t):
-                    ink="#ffe479" if v in ("初動","上昇転換","5/5") else "#72e2c4" if v.startswith("+") else "#ffa794" if v.startswith("-") else "#cfdeed"
-                    cells+=f'<span style="color:{ink}">{v}</span>'
-                st.html(f'<div class="tmnums">{cells}</div>')
+        with st.container(key="blockjp_"+key):
+            st.html(f'<div class="jpBand" style="--tone:{color}"><span>{len(items)} 件</span><b>{label}</b><small>{hint}</small></div>')
+            st.html('<div class="tmhead"><span style="padding-left:10px">テーマ名</span><div class="tmnums">'+''.join(f'<span>{x}</span>' for x in cols)+'</div></div>')
+            for i,t in enumerate(items):
+                opened=state.get("jp_selected")==t and key==state.get("jp_block")
+                def toggle(theme,block):
+                    if state.get("jp_block")!=block:
+                        state["jp_selected"]=None
+                    state["jp_block"]=block
+                    select(theme)
+                with st.container(key=f"tmrow_{key}_{i}"):
+                    st.button(t+(" ▾" if opened else " ›"),key=f"focus_{key}_{t}",type="primary" if opened else "secondary",on_click=toggle,args=(t,key),use_container_width=True)
+                    cells=""
+                    for v in values(t):
+                        ink="#ffe479" if v in ("初動","上昇転換","5/5") else "#72e2c4" if v.startswith("+") else "#ffa794" if v.startswith("-") else "#cfdeed"
+                        cells+=f'<span style="color:{ink}">{v}</span>'
+                    st.html(f'<div class="tmnums">{cells}</div>')
+                if opened:
+                    with st.container(key=f"openjp_{key}_{i}"):
+                        detail(t)
+                        st.button("詳細を閉じる ︿",key="close_jp",on_click=select,args=(t,),use_container_width=True)
     def flags(t):
         r=rows[t]
         return [pct(r["gain"]),pct(r["month"]),f'{data_count[t]}/{len(THEMES[t])}']
@@ -264,25 +308,31 @@ def overview(st,rows,rs,names,days,ranked,preview,size):
     rebound=[t for t in available if rows[t]["gain"]>0 and rows[t]["month"]<=0]
     trend=[t for t in available if rows[t]["gain"]>0 and rows[t]["month"]>0]
     middle=f"初動・転換候補 {len(bands[1])+len(bands[2])}" if preview else f"初動・転換 {len(early) if valid else '—'}"
-    first,second,third=st.tabs([f"全{len(names)}テーマ",middle,"強さ順"])
+    modes=["局面別",middle,"強さ順"]
+    view=st.radio("一覧の表示",[0,1,2],format_func=lambda i:modes[i],key="jp_view",horizontal=True,label_visibility="collapsed",on_change=switch)
+    band=state.get("jp_band")
+    if band is not None:
+        st.button(display[band][0]+" のみ表示　× 解除",key="clear_phase",on_click=switch,use_container_width=True)
     def ref_table(i,prefix):
         label,hint=REFERENCE[i]
         table(prefix+str(i),label,STAGES[i][1],hint,bands[i],["直近5日","先行15日","20日"],
               lambda t:[pct(v,"") for v in preview[t][1:]])
-    with first:
+    if view==0:
         if valid:
             st.caption("局面ごとに20日RSの高い順。前週差は20日RSの5営業日前からの変化（pt）。")
             for i,(label,color,hint) in enumerate(STAGES):
+                if band is not None and i!=band: continue
                 table(str(i),label,color,hint,groups[label],["5日RS","20日RS","前週差"],
                       lambda t:[pct(rows[t][k],"") for k in ("short","medium","weekly")])
         if preview:
-            st.caption(f"各列は{size}銘柄平均との差（pt）。直近5日差の大きい順。")
+            st.html(f'<div class="jpMeta">{size}銘柄平均との差（pt）　·　直近5日差の大きい順</div>')
             for i in (1,2,3,4,0):
-                if bands[i]:
+                if bands[i] and band in (None,i):
                     ref_table(i,"snapshot")
-            if len(proxy)<len(names):
-                table("missing","データ不足","#afc1d4","欠損銘柄は詳細に表示",[t for t in names if t not in proxy],refcols,flags)
-        elif pending:
+            if len(proxy)<len(names) and band is None:
+                with st.expander(f"データ不足　{len(names)-len(proxy)}テーマ", expanded=not proxy):
+                    table("missing","データ不足","#afc1d4","欠損銘柄は詳細に表示",[t for t in names if t not in proxy],refcols,flags)
+        elif pending and band is None:
             st.markdown("**局面保留 ｜ 騰落率による参考分類**")
             for i,(label,hint,items) in enumerate([
                 ("短期反発","5日プラス・20日ゼロ以下",rebound),
@@ -292,20 +342,22 @@ def overview(st,rows,rs,names,days,ranked,preview,size):
                 ("データ不足","欠損銘柄は詳細に表示",[t for t in pending if t not in available])]):
                 if items:
                     table("ref"+str(i),label,STAGES[[1,3,4,0,0][i]][1],hint,items,refcols,flags)
-    with second:
+    elif view==1:
         if valid:
             st.caption("初動・上昇転換のうち20日RS前日差と5日騰落率がプラス。5条件達成を優先し、前週差の大きい順。")
+            if not early: st.info("条件に合うテーマはありません。")
             table("early","初動・上昇転換","#ffe479","20日RS前週差（pt）",early,["局面","前週差","条件"],
                   lambda t:[rows[t]["phase"],pct(rows[t]["weekly"],""),str(sum(ok for _,ok in rows[t]["checks"]))+"/5"])
         if preview:
             st.caption(f"参考候補 ｜ {size}銘柄平均との差（pt）。対TOPIXの初動・転換5条件は未判定です。")
+            if not bands[1]+bands[2]: st.info("現在の絞り込みに該当候補はありません。")
             for i in (1,2):
                 ref_table(i,"watch")
-        elif pending:
+        elif pending and band is None:
             st.caption("保留分は参考表示。短期反発から初動を確定するには市場との比較が必要です。")
             table("watch","反発候補","#ffda8a","5日プラス・20日ゼロ以下",rebound,refcols,flags)
             table("watch2","上昇候補","#8bc9ff","転換・継続の区別は保留",trend,refcols,flags)
-    with third:
+    else:
         scored=sorted([t for t in names if pd.notna(rows[t]["score"])],key=lambda t:-rows[t]["score"])
         if scored:
             st.caption("旧版と同じ暫定点。5日・20日騰落率、20日RS、5日騰落率の前週差の百分位を20・20・20・10で加重し100点換算。")
@@ -317,7 +369,7 @@ def overview(st,rows,rs,names,days,ranked,preview,size):
         positions=ranked[days].rank(ascending=False,method="min")
         table("rank",f"{days}日騰落率順","#8bc9ff","全体順位",ordered,["順位",f"{days}日","RS差pt"],
               lambda t:[str(int(positions[t]))+"位",pct(ranked.at[t,days]),pct(ranked.at[t,"rel"],"")])
-    return ((bands[1]+bands[2] or names) if preview else (early or rebound or names))[0]
+
 
 
 def render():
@@ -331,62 +383,91 @@ def render():
         return yf.download(list(symbols), period="6mo", interval="1d", auto_adjust=True,
                            threads=4, progress=False, timeout=10)["Close"]
 
-    st.subheader(f"国内{len(THEMES)}テーマ ｜ モメンタム分析")
+    theme_style(st)
+    with st.container(key="momentum_ui"):
+        render_main(st,SNAP,stock_row,_permitted,download)
+
+
+def render_main(st,SNAP,stock_row,_permitted,download):
+    def reset_view():
+        st.session_state["jp_band"]=None
+        st.session_state["jp_selected"]=None
+        st.session_state["jp_view"]=0
+    def reset_filters():
+        reset_view()
+        st.session_state["jp_group"]="すべて"
+        st.session_state["jp_query"]=""
     sources = ["保存値（3D比較）", "許諾済み日足CSV"]
     if _permitted():
         sources.insert(0, "Yahoo Finance（許諾済み環境）")
-    src = st.selectbox("集計データ", sources)
-    history = None
-    data = snapshot(SNAP)
-    date = "2026-12-28"
-    if src.startswith("保存"):
-        st.html('<div style="background:#101927;color:#ffe479;padding:10px">2026/12/28の保存値のみ。最新値ではありません。20日騰落率は一部概算、RSは未取得。</div>')
-        st.caption("出典　既存の3D比較（Yahoo!ファイナンス・Yahoo Finance・IR BANK）")
-    else:
-        data = data * float("nan")
-        date = "未取得"
-        close = None
-        try:
-            if src.startswith("許諾"):
-                st.html('<span style="color:#8bd1ff;background:#101927">1306.Tを含む連続した全営業日の日足CSVを選択してください。局面判定には61営業日以上が必要です。Symbol（5803.T等）,Datetime（日本日付）,Interval（1d）,Close</span>')
-                file = st.file_uploader("テーマ用CSV", type="csv")
-                if file and st.checkbox("この環境での利用許諾を確認済み"):
-                    df = pd.read_csv(file)
-                    if not df.Interval.eq("1d").all():
-                        raise ValueError("日足のみ対応")
-                    df["date"] = pd.to_datetime(df.Datetime).dt.date
-                    close = df.pivot(index="date", columns="Symbol", values="Close")
-            else:
-                close = download(tuple(CODES))
-                close.index = close.index.date
-            if close is not None:
-                date, data, history = daily(close, pd.Timestamp.now(tz="Asia/Tokyo").date())
-        except Exception as exc:
-            st.warning("集計保留 ｜ "+str(exc)[:120])
-        st.caption("当日を除外。1306.Tの収録日を営業日として終値で計算。Yahooは調整後終値。CSVの調整前価格は分割等の影響を受けます。")
+    title=st.empty()
+    notice=st.empty()
+    with st.expander("絞り込み・比較期間・データ設定"):
+        group=st.selectbox("大分類",["すべて",*dict.fromkeys(GROUP.values())],key="jp_group",on_change=reset_view)
+        src = st.selectbox("集計データ", sources,on_change=reset_view)
+        history = None
+        data = snapshot(SNAP)
+        date = "2026-12-28"
+        if src.startswith("保存"):
+            st.caption("先行15日は20営業日前から5営業日前まで。直近5日とは重なりません。")
+            st.caption("出典　既存の3D比較（Yahoo!ファイナンス・Yahoo Finance・IR BANK）")
+            with st.expander("参考分類の計算方法と正式判定の違い"):
+                st.write("5日・20日の値が全社分あるテーマから重複を除き、銘柄ごとに等金額で平均。検索しても比較対象は固定です。各列はテーマ平均からこの平均を引いた差（pt）。")
+                st.write("先行15日（%）＝100 × ((100＋20日騰落率) ÷ (100＋5日騰落率) − 1)。各銘柄の丸め済み保存値から逆算した概算です。")
+                for label,hint in REFERENCE:
+                    st.write(label+" ｜ "+hint)
+                st.write("参考分類から20日RSの前週差や転換5条件は判定できません。正式判定には各社と1306.Tの61営業日以上の許諾済み日足が必要です。")
+        else:
+            data = data * float("nan")
+            date = "未取得"
+            close = None
+            try:
+                if src.startswith("許諾"):
+                    st.html('<span style="color:#8bd1ff;background:#101927">1306.Tを含む連続した全営業日の日足CSVを選択してください。局面判定には61営業日以上が必要です。Symbol（5803.T等）,Datetime（日本日付）,Interval（1d）,Close</span>')
+                    file = st.file_uploader("テーマ用CSV", type="csv")
+                    if file and st.checkbox("この環境での利用許諾を確認済み"):
+                        df = pd.read_csv(file)
+                        if not df.Interval.eq("1d").all():
+                            raise ValueError("日足のみ対応")
+                        df["date"] = pd.to_datetime(df.Datetime).dt.date
+                        close = df.pivot(index="date", columns="Symbol", values="Close")
+                else:
+                    close = download(tuple(CODES))
+                    close.index = close.index.date
+                if close is not None:
+                    date, data, history = daily(close, pd.Timestamp.now(tz="Asia/Tokyo").date())
+            except Exception as exc:
+                st.warning("集計保留 ｜ "+str(exc)[:120])
+            st.caption("当日を除外。1306.Tの収録日を営業日として終値で計算。Yahooは調整後終値。CSVの調整前価格は分割等の影響を受けます。")
+        days=st.radio("騰落率・個別比較の期間",[5,20] if history is None else [5,20,1,60],
+                      format_func=lambda n:f"{n}日",horizontal=True)
+        st.caption("独自選定・等金額。全社が揃う期間のみ集計。RSは1306.Tとの差。")
     preview,size=saved_comparison(data) if src.startswith("保存") else ({},0)
     rows,rs=analyze_themes(data,history)
-    days=st.radio("騰落率・個別比較の期間",[5,20] if history is None else [5,20,1,60],
-                  format_func=lambda n:f"{n}日",horizontal=True)
     ranked=rank(data,days)
     ranked["available"]=[data.loc[list(THEMES[t]),days].count() for t in ranked.index]
     ranked["rel"]=ranked[days]-data.at[BENCH,days]
-    st.caption(f"基準日 {date} ｜ {days}日集計 {ranked[days].count()}/43 ｜ 独自選定・等金額。全社が揃う期間のみ集計。RSは1306.Tとの差。")
-    group=st.selectbox("大分類",["すべて",*dict.fromkeys(GROUP.values())])
-    query=st.text_input("テーマ・銘柄名・コードで検索").strip().casefold()
+    title.html(f'<div class="jpTitle">日本株 · {len(THEMES)}テーマ<span class="jpDate">{date} 基準</span></div>')
+    if preview:
+        notice.html(f'<div class="jpStatus"><b>保存値・参考分類</b>　{len(preview)}/43 件　·　不足 {43-len(preview)} 件<br>最新値ではありません。20日は一部概算、対TOPIX判定は保留。</div>')
+    else:
+        count=sum(bool(r["checks"]) for r in rows.values())
+        notice.html(f'<div class="jpStatus">対TOPIX連動ETF　·　判定 {count}/43　·　保留 {43-count}<br>各社と1306.Tの61営業日以上の日足を使用</div>')
+    query=st.text_input("テーマ・銘柄名・コードで検索",placeholder="検索　例　電線、フジクラ、5803",key="jp_query",label_visibility="collapsed",on_change=reset_view).strip().casefold()
     names=[t for t in rows if (group=="すべて" or GROUP[t]==group)
            and query in " ".join([GROUP[t],t,*THEMES[t],*THEMES[t].values()]).casefold()]
+    if group!="すべて" or query:
+        st.button(f"{group}　·　{len(names)}件　× 絞り込み解除",on_click=reset_filters,use_container_width=True)
     if not names:
         st.info("該当するテーマはありません。")
         return
-    def detail():
-        chosen=st.selectbox("テーマの詳細",names,key="jp_focus")
+    def detail(chosen):
         row=ranked.loc[chosen]
         r=rows[chosen]
         phase=r["phase"]
         members=THEMES[chosen]
         sub=data.loc[list(members)].sort_values(days,ascending=False)
-        st.caption(f"{GROUP[chosen]} ｜ 各社 {100/len(members):.2f}% ｜ "+"　".join(f"{n}日 {pct(ranked.at[chosen,n])}" for n in PERIODS))
+        st.caption(f"{GROUP[chosen]} ｜ 各社 {100/len(members):.2f}% ｜ "+"　".join(f"{n}日 {pct(ranked.at[chosen,n])}" for n in PERIODS if pd.notna(row[n])))
         if chosen in preview:
             i,a,b,c=preview[chosen]
             label,hint=REFERENCE[i]
@@ -409,17 +490,7 @@ def render():
                 st.html('<span style="background:#101927;color:#ffe479">短期上昇に注意（5日で＋5%以上）</span>')
         if rs and rs[5][chosen].notna().any():
             show_theme_rs(rs,chosen)
-    if st.session_state.get("jp_detail_open") and st.session_state.get("jp_focus") in names:
-        def back():
-            st.session_state["jp_detail_open"]=False
-        st.button("‹ 局面一覧に戻る",on_click=back)
-        detail()
-        return
-    st.caption("テーマ名をタップすると判定根拠・構成銘柄が開きます。")
-    default=overview(st,rows,rs,names,days,ranked,preview,size)
-    if st.session_state.get("jp_focus") not in names:
-        st.session_state["jp_focus"]=default
-    detail()
+    overview(st,rows,rs,names,days,ranked,preview,size,detail)
 
 
 def draw_card(chosen,r,phase):
