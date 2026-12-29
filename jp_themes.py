@@ -174,18 +174,65 @@ def analyze_themes(data, history):
     return rows,rs
 
 
-def overview(st,rows,rs,names,days,ranked):
+def saved_comparison(data):
+    """Non-overlapping windows from the same dated snapshot, never a TOPIX signal."""
+    x = data[[5,20]].copy()
+    x = x.where((x > -100) & (x < float("inf"))).dropna()
+    universe = {t:list(m) for t,m in THEMES.items() if set(m)<=set(x.index)}
+    codes = sorted({c for members in universe.values() for c in members})
+    if len(universe)<2:
+        return {},0
+    x = x.loc[codes]
+    x[15] = 100*((100+x[20])/(100+x[5])-1)
+    baseline = x.mean()
+    out = {}
+    for theme,members in universe.items():
+        diff = x.loc[members].mean()-baseline
+        a,b,c = diff[5],diff[15],diff[20]
+        if a>0 and c<=0:
+            k=1
+        elif a>0:
+            k=2 if b<=0 else 3
+        else:
+            k=4 if b>0 or c>0 else 0
+        out[theme]=(k,a,b,c)
+    return out,len(codes)
+
+
+REFERENCE = [
+    ("低迷","直近5日・先行15日・20日とも平均以下"),
+    ("初動候補","直近5日は平均超え、20日は平均以下"),
+    ("転換候補","先行15日は平均以下、直近5日・20日は平均超え"),
+    ("継続候補","直近5日・先行15日・20日とも平均超え"),
+    ("減速候補","直近5日は平均以下、先行15日か20日は平均超え"),
+]
+
+
+def overview(st,rows,rs,names,days,ranked,preview,size):
+
     valid = [t for t in names if rows[t]["checks"]]
     early = sorted([t for t in valid if rows[t]["emerging"]],
                    key=lambda t:(all(ok for _,ok in rows[t]["checks"]),rows[t]["weekly"],rows[t]["short"]),reverse=True)
     groups = {k:sorted([t for t in valid if rows[t]["phase"] in k.split("・")],
                       key=lambda t:-rows[t]["medium"]) for k,_,_ in STAGES}
-    counts = "".join(f'<div style="border-top:3px solid {color};padding:7px 0;background:#132233;color:{color}">{label}<div style="font-size:21px;font-weight:700">{len(groups[label]) if valid else "—"}</div></div>' for label,color,_ in STAGES)
-    st.html(f'<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:3px;text-align:center;font-size:clamp(10px,2.9vw,13px);border-radius:9px;overflow:hidden">{counts}</div>')
     pending = [t for t in names if t not in valid]
-    st.caption(f"局面判定 {len(valid)}/{len(names)}　｜　保留 {len(pending)}　｜　分類には各社と1306.Tの61営業日以上の履歴が必要です。")
-    if not valid:
-        st.caption("— は判定不能。下の参考分類は5日・20日騰落率の符号だけで比較します。RSによる初動・上昇転換は未判定です。")
+    proxy = [t for t in names if t in preview]
+    if preview:
+        st.html(f'<div style="background:#17283a;color:#ffe479;padding:10px"><b>保存値の参考分類 ｜ {size}銘柄平均との比較</b><br>分類 {len(proxy)}/{len(names)}　｜　不足 {len(names)-len(proxy)}　｜　対TOPIX判定は保留</div>')
+        st.caption("先行15日は20営業日前から5営業日前まで。直近5日と重なりません。")
+        with st.expander("参考分類の計算方法と正式判定の違い"):
+            st.write("5日・20日の値が全社分あるテーマから重複を除き、銘柄ごとに等金額で平均。検索しても比較対象は固定です。各列はテーマ平均からこの平均を引いた差（pt）。")
+            st.write("先行15日（%）＝100 × ((100＋20日騰落率) ÷ (100＋5日騰落率) − 1)。各銘柄の丸め済み保存値から逆算した概算です。")
+            for label,hint in REFERENCE:
+                st.write(label+" ｜ "+hint)
+            st.write("参考分類から20日RSの前週差や転換5条件は判定できません。正式判定には各社と1306.Tの61営業日以上の許諾済み日足が必要です。")
+        bands=[sorted([t for t in proxy if preview[t][0]==i],key=lambda t:-preview[t][1]) for i in range(5)]
+        display=[(REFERENCE[i][0],color,len(bands[i])) for i,(_,color,_) in enumerate(STAGES)]
+    else:
+        display=[(label,color,len(groups[label]) if valid else "—") for label,color,_ in STAGES]
+        st.caption(f"対TOPIX連動ETF ｜ 局面判定 {len(valid)}/{len(names)}　｜　保留 {len(pending)}　｜　各社と1306.Tの61営業日以上の履歴が必要です。")
+    counts = "".join(f'<div style="border-top:3px solid {color};padding:7px 0;background:#132233;color:{color}">{label}<div style="font-size:21px;font-weight:700">{num}</div></div>' for label,color,num in display)
+    st.html(f'<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:3px;text-align:center;font-size:clamp(10px,2.9vw,13px);border-radius:9px;overflow:hidden">{counts}</div>')
     st.html("""<style>
     div[class*="st-key-tmrow_"]{display:grid!important;grid-template-columns:41% 59%;gap:0!important;align-items:center;border-bottom:1px solid #28394a;background:#101e2b}
     div[class*="st-key-tmrow_"] button{background:transparent!important;border:0!important;justify-content:flex-start!important;text-align:left!important;padding:5px 8px!important}
@@ -216,14 +263,26 @@ def overview(st,rows,rs,names,days,ranked):
     available=[t for t in pending if pd.notna(rows[t]["gain"]) and pd.notna(rows[t]["month"])]
     rebound=[t for t in available if rows[t]["gain"]>0 and rows[t]["month"]<=0]
     trend=[t for t in available if rows[t]["gain"]>0 and rows[t]["month"]>0]
-    first,second,third=st.tabs([f"全{len(names)}テーマ",f"初動・転換 {len(early) if valid else '—'}","強さ順"])
+    middle=f"初動・転換候補 {len(bands[1])+len(bands[2])}" if preview else f"初動・転換 {len(early) if valid else '—'}"
+    first,second,third=st.tabs([f"全{len(names)}テーマ",middle,"強さ順"])
+    def ref_table(i,prefix):
+        label,hint=REFERENCE[i]
+        table(prefix+str(i),label,STAGES[i][1],hint,bands[i],["直近5日","先行15日","20日"],
+              lambda t:[pct(v,"") for v in preview[t][1:]])
     with first:
         if valid:
             st.caption("局面ごとに20日RSの高い順。前週差は20日RSの5営業日前からの変化（pt）。")
             for i,(label,color,hint) in enumerate(STAGES):
                 table(str(i),label,color,hint,groups[label],["5日RS","20日RS","前週差"],
                       lambda t:[pct(rows[t][k],"") for k in ("short","medium","weekly")])
-        if pending:
+        if preview:
+            st.caption(f"各列は{size}銘柄平均との差（pt）。直近5日差の大きい順。")
+            for i in (1,2,3,4,0):
+                if bands[i]:
+                    ref_table(i,"snapshot")
+            if len(proxy)<len(names):
+                table("missing","データ不足","#afc1d4","欠損銘柄は詳細に表示",[t for t in names if t not in proxy],refcols,flags)
+        elif pending:
             st.markdown("**局面保留 ｜ 騰落率による参考分類**")
             for i,(label,hint,items) in enumerate([
                 ("短期反発","5日プラス・20日ゼロ以下",rebound),
@@ -238,7 +297,11 @@ def overview(st,rows,rs,names,days,ranked):
             st.caption("初動・上昇転換のうち20日RS前日差と5日騰落率がプラス。5条件達成を優先し、前週差の大きい順。")
             table("early","初動・上昇転換","#ffe479","20日RS前週差（pt）",early,["局面","前週差","条件"],
                   lambda t:[rows[t]["phase"],pct(rows[t]["weekly"],""),str(sum(ok for _,ok in rows[t]["checks"]))+"/5"])
-        if pending:
+        if preview:
+            st.caption(f"参考候補 ｜ {size}銘柄平均との差（pt）。対TOPIXの初動・転換5条件は未判定です。")
+            for i in (1,2):
+                ref_table(i,"watch")
+        elif pending:
             st.caption("保留分は参考表示。短期反発から初動を確定するには市場との比較が必要です。")
             table("watch","反発候補","#ffda8a","5日プラス・20日ゼロ以下",rebound,refcols,flags)
             table("watch2","上昇候補","#8bc9ff","転換・継続の区別は保留",trend,refcols,flags)
@@ -254,7 +317,7 @@ def overview(st,rows,rs,names,days,ranked):
         positions=ranked[days].rank(ascending=False,method="min")
         table("rank",f"{days}日騰落率順","#8bc9ff","全体順位",ordered,["順位",f"{days}日","RS差pt"],
               lambda t:[str(int(positions[t]))+"位",pct(ranked.at[t,days]),pct(ranked.at[t,"rel"],"")])
-    return (early or rebound or names)[0]
+    return ((bands[1]+bands[2] or names) if preview else (early or rebound or names))[0]
 
 
 def render():
@@ -301,6 +364,7 @@ def render():
         except Exception as exc:
             st.warning("集計保留 ｜ "+str(exc)[:120])
         st.caption("当日を除外。1306.Tの収録日を営業日として終値で計算。Yahooは調整後終値。CSVの調整前価格は分割等の影響を受けます。")
+    preview,size=saved_comparison(data) if src.startswith("保存") else ({},0)
     rows,rs=analyze_themes(data,history)
     days=st.radio("騰落率・個別比較の期間",[5,20] if history is None else [5,20,1,60],
                   format_func=lambda n:f"{n}日",horizontal=True)
@@ -323,7 +387,12 @@ def render():
         members=THEMES[chosen]
         sub=data.loc[list(members)].sort_values(days,ascending=False)
         st.caption(f"{GROUP[chosen]} ｜ 各社 {100/len(members):.2f}% ｜ "+"　".join(f"{n}日 {pct(ranked.at[chosen,n])}" for n in PERIODS))
-        if not r["checks"]:
+        if chosen in preview:
+            i,a,b,c=preview[chosen]
+            label,hint=REFERENCE[i]
+            st.warning(f"参考分類　{label} ｜ {hint}")
+            st.caption(f"{size}銘柄平均との差 ｜ 直近5日 {a:+.2f}pt ／ 先行15日 {b:+.2f}pt ／ 20日 {c:+.2f}pt。対TOPIX判定は保留。")
+        elif not r["checks"]:
             st.caption("局面・転換条件は履歴不足で判定保留。")
         else:
             draw_card(chosen,r,phase)
@@ -347,7 +416,7 @@ def render():
         detail()
         return
     st.caption("テーマ名をタップすると判定根拠・構成銘柄が開きます。")
-    default=overview(st,rows,rs,names,days,ranked)
+    default=overview(st,rows,rs,names,days,ranked,preview,size)
     if st.session_state.get("jp_focus") not in names:
         st.session_state["jp_focus"]=default
     detail()
