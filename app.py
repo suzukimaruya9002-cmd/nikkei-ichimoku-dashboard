@@ -76,6 +76,10 @@ def render_market():
     scope="投資テーマ" if pick=="投資テーマ" else "公式業種"
     market=st.radio("対象市場",["日本","米国"],horizontal=True) if scope=="投資テーマ" else pick[:2]
     from pathlib import Path
+    if scope=="投資テーマ" and market=="日本":
+        from jp_themes import render
+        render()
+        return
     if scope=="投資テーマ":
         from sector_momentum import THEMES
         st.subheader("投資テーマ・構成企業")
@@ -146,4 +150,3 @@ def render_market():
 
 
 st.navigation([st.Page(render_market, title="市場ノート", default=True)], position="hidden").run()
-
