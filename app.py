@@ -54,9 +54,9 @@ st.html(f"""<div class="mn-top"><span><i></i>市場ノート</span><small>{pd.Ti
 
 
 def render_market():
-    pick=st.radio("市場・分類",["日本株","米国株","投資テーマ","3D比較"],horizontal=True,key="market_pick",label_visibility="collapsed")
+    pick=st.radio("市場・分類",["日本株","米国株","米国テーマ","3D比較"],horizontal=True,key="market_pick",label_visibility="collapsed")
     with st.expander("局面早見表 ｜ 5段階と上昇転換の5条件"):
-        st.caption("RS ＝ 同じ期間の業種ETF騰落率 − 市場ETF騰落率。単位はポイント。")
+        st.caption("RS ＝ 同じ期間のテーマ等金額騰落率（米国公式業種は業種ETF） − 市場ETF騰落率。単位はポイント。")
         for num,name,desc in [
             ("01","低迷","20日RSは0以下で、初動のサイン待ち。"),
             ("02","初動","5日RSがプラス。20日RSは0以下でも前週から改善。"),
@@ -66,20 +66,20 @@ def render_market():
             st.markdown(f"**{num}　{name}**　{desc}")
         st.caption("表示上は減速と失速をまとめた5段階。判定は従来の6局面で、順番に進むとは限りません。")
         st.markdown("**転換条件の達成数　0〜5 / 5**")
-        st.write("① 5日RSが＋2pt以上　② 20日RSが5営業日前の0以下からプラスへ　③ 20日RSの前週差が＋2pt以上　④ 20日RSが前日より改善　⑤ 業種ETFが5日で上昇")
+        st.write("① 5日RSが＋2pt以上　② 20日RSが5営業日前の0以下からプラスへ　③ 20日RSの前週差が＋2pt以上　④ 20日RSが前日より改善　⑤ テーマまたは業種ETFが5日で上昇")
         st.caption("5/5は個別株の買いを検討する目安。出来高を伴う高値更新や押し目の反発を確認。継続局面では②が外れるため、点数だけで強弱は決まりません。")
     if pick=="3D比較":
         import runpy
         from pathlib import Path
         runpy.run_path(str(Path(__file__).with_name("market_compare.py")))["render"]()
         st.stop()
-    scope="投資テーマ" if pick=="投資テーマ" else "公式業種"
-    market=st.radio("対象市場",["日本","米国"],horizontal=True) if scope=="投資テーマ" else pick[:2]
-    from pathlib import Path
-    if scope=="投資テーマ" and market=="日本":
+    if pick=="日本株":
         from jp_themes import render
         render()
         return
+    scope="投資テーマ" if pick=="米国テーマ" else "公式業種"
+    market="米国"
+    from pathlib import Path
     if scope=="投資テーマ":
         from sector_momentum import THEMES
         st.subheader("投資テーマ・構成企業")
